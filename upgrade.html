@@ -136,13 +136,13 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     }
     const me = data && data[0];
     if (!me) { window.location.replace("dashboard.html?profile=recovery"); return; }
+    // The payment list is filled in first, so the message and the list appear together.
+    await loadHistory();
     const now = Date.now();
     const paid = me.paid_until && new Date(me.paid_until).getTime() > now;
     const free = me.free_until && new Date(me.free_until).getTime() > now;
     if (!me.pays_for_messages) {
-      say(me.founding_member
-        ? "👑 You are one of our first 100 founding members – messaging is free for you, always. Thank you for being here early!"
-        : "✅ Good news: messaging is free for you. No payment is needed.", "ok");
+      say("✅ Good news: messaging is free for you. No payment is needed.", "ok");
       $("buy").classList.add("hidden");
     } else if (paid) {
       say("✅ Your subscription is active until " + day(me.paid_until) + ". You can renew early below – the new days are added on top.", "ok");
@@ -157,7 +157,6 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
       say("💌 Choose a plan to reply to messages and start new chats.", "need");
       $("buy").classList.remove("hidden");
     }
-    await loadHistory();
   }
 
   $("pay-form").addEventListener("submit", async event => {

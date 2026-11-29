@@ -1,6 +1,6 @@
-// Paid messaging for men who join after the first 100 founding members (Botswana, Orange Money):
-// he can read but not reply, reports his Orange Money payment, the owner confirms it in the
-// console, and then he can chat. Women and founding members are never asked to pay.
+// Paid messaging for men in Botswana (Orange Money): he can read but not reply, reports his
+// Orange Money payment, the owner confirms it in the console, and then he can chat. Women are
+// never asked to pay.
 // Every person here is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { loadAdminFunction } from "./edge-runtime.mjs";
 
 const OWNER = "owner@test.invalid";
 
-test("men who join after the first 100 subscribe to send messages", async (t) => {
+test("men in Botswana subscribe to send messages", async (t) => {
   const env = await setup("e2e_subscriptions");
   t.after(() => env.close());
   env.gateway.options.adminFunction = await loadAdminFunction({
@@ -18,10 +18,6 @@ test("men who join after the first 100 subscribe to send messages", async (t) =>
   });
   await env.sql("insert into auth.users (email, email_confirmed_at) values ($1, now())", [OWNER]);
   env.gateway.passwords.set(OWNER, "Owner-pass-123");
-  // The first 100 founding members (records without a login), then the people in this story.
-  await env.sql(`insert into public.members (first_name, age, gender, location, city, relationship_goal, bio, approved, created_at)
-                 select 'Founder' || i, 30, 'Woman', 'Uganda', 'Kampala', 'Marriage', 'x', false, now() - interval '30 days'
-                 from generate_series(1, 100) i`);
   const naledi = await env.member("naledi@test.invalid", profile("Naledi", { age: 28, gender: "Woman", location: "Botswana", city: "Gaborone" }), { approved: true });
   await env.member("kgosi@test.invalid", profile("Kgosi", { age: 31, gender: "Man", location: "Botswana", city: "Gaborone" }), { approved: true });
   const ids = Object.fromEntries((await env.sql("select first_name, id from public.members where user_id is not null")).rows.map(r => [r.first_name, r.id]));
@@ -102,9 +98,4 @@ test("men who join after the first 100 subscribe to send messages", async (t) =>
     assert.equal(await page.isVisible("#buy"), false, "no payment form for her");
   });
 
-  await t.test("a founding member is thanked and never asked to pay", async () => {
-    await env.sql("update public.members set founding_member = true, pays_for_messages = false, paid_until = null where first_name = 'Kgosi'");
-    await kgosi.goto(env.base + "upgrade.html");
-    await kgosi.waitForFunction(() => /founding members/.test(document.getElementById("status").textContent));
-  });
 });

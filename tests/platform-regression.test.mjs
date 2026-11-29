@@ -275,9 +275,8 @@ test("reconciliation reads the real Google Form layout: combined contact answer,
 });
 
 test("paid messaging is described honestly, and no card details are ever collected", async () => {
-  // The owner's rules (supabase/member_subscriptions.sql): joining is free; women and the first
-  // 100 founding members message free; men in Botswana who joined later subscribe to send
-  // messages (P10 / 7 days or P30 / 30 days) with Orange Money on the Subscribe page only.
+  // The owner's rules (supabase/member_subscriptions.sql): joining is free; women message
+  // free; men in Botswana (the first 100 members included) subscribe to send messages (P10 / 7 days or P30 / 30 days) with Orange Money on the Subscribe page only.
   for (const path of ["index.html", "account.html", "dashboard.html", "discover.html", "messages.html", "admin/index.html", "agent/dashboard.html"]) {
     const html = await read(path);
     assert.doesNotMatch(html, /join free|free founding|founding members? (can )?join|free (member )?account|100% free/i, path + " promises more than free registration");
@@ -288,7 +287,7 @@ test("paid messaging is described honestly, and no card details are ever collect
   const terms = await read("terms.html");
   assert.match(terms, /P10 for 7 days[\s\S]*P30 for 30 days/);
   assert.match(terms, /Nothing renews or is charged automatically/);
-  assert.match(terms, /first 100 founding members/);
+  assert.doesNotMatch(terms + await read("index.html") + await read("upgrade.html"), /founding members?[^.<]{0,40}free|free[^.<]{0,40}founding/i, "nobody is promised free messaging for being early");
   const upgrade = await read("upgrade.html");
   assert.match(upgrade, /72 650 984/); assert.match(upgrade, /Oteng Kgomanyane/);
   assert.match(upgrade, /Only pay on this page/);
