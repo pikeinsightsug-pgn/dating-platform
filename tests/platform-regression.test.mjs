@@ -274,14 +274,26 @@ test("reconciliation reads the real Google Form layout: combined contact answer,
   }
 });
 
-test("the first-100-free offer is gone and payments are described as off during testing", async () => {
+test("paid messaging is described honestly, and no card details are ever collected", async () => {
+  // The owner's rules (supabase/member_subscriptions.sql): joining is free; women and the first
+  // 100 founding members message free; men in Botswana who joined later subscribe to send
+  // messages (P10 / 7 days or P30 / 30 days) with Orange Money on the Subscribe page only.
   for (const path of ["index.html", "account.html", "dashboard.html", "discover.html", "messages.html", "admin/index.html", "agent/dashboard.html"]) {
     const html = await read(path);
-    assert.doesNotMatch(html, /first 100[^.<]{0,40}free|join free|free founding|founding members? (can )?join|free (member )?account|for free/i, path + " still advertises a free-membership offer");
+    assert.doesNotMatch(html, /join free|free founding|founding members? (can )?join|free (member )?account|100% free/i, path + " promises more than free registration");
   }
-  assert.match(await read("index.html"), /registration does not require any payment/i);
-  for (const path of ["index.html", "account.html", "login.html", "dashboard.html"]) {
-    // No payment collection anywhere: no card fields, no payment provider scripts.
+  const index = await read("index.html");
+  assert.match(index, /registration does not require any payment/i);
+  assert.match(index, /P10 a week or P30 a month/, "the homepage says who pays and how much before anyone joins");
+  const terms = await read("terms.html");
+  assert.match(terms, /P10 for 7 days[\s\S]*P30 for 30 days/);
+  assert.match(terms, /Nothing renews or is charged automatically/);
+  assert.match(terms, /first 100 founding members/);
+  const upgrade = await read("upgrade.html");
+  assert.match(upgrade, /72 650 984/); assert.match(upgrade, /Oteng Kgomanyane/);
+  assert.match(upgrade, /Only pay on this page/);
+  for (const path of ["index.html", "account.html", "login.html", "dashboard.html", "upgrade.html", "messages.html"]) {
+    // No card collection anywhere: no card fields, no payment provider scripts.
     assert.doesNotMatch(await read(path), /card number|cvv|stripe|paystack|flutterwave|checkout/i, path);
   }
 });

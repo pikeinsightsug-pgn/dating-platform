@@ -5,7 +5,7 @@ import { growthStats, nudgeStats } from "../_shared/growth-stats.js";
 
 // Bump when this function changes; the owner console compares it with the version it expects,
 // so the owner can see whether the deployed function is current without opening Supabase.
-const FUNCTION_VERSION = "2026-11-25a";
+const FUNCTION_VERSION = "2026-11-29a";
 
 // Lists are read in pages so the console keeps showing everyone as the community grows
 // (a single request returns at most 1000 rows). `page` builds the query for one range.
@@ -60,6 +60,7 @@ Deno.serve(async (req: Request) => {
     action?: string; member_id?: string; user_id?: string; identity_verified?: boolean;
     status?: string; legacy_id?: string; is_test_account?: boolean; is_official?: boolean; notes?: string; photo_id?: string;
     email?: string; consent?: boolean; redirect_to?: string; profile?: Record<string, unknown>;
+    payment_id?: string; note?: string;
   };
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON." }, 400); }
 
@@ -341,6 +342,29 @@ Deno.serve(async (req: Request) => {
     if (error) return json({ error: "Could not update the original registration.", detail: error.message }, 500);
     if (!data) return json({ error: "Original registration not found." }, 404);
     return json({ registration: data });
+  }
+
+  // Orange Money payments members reported (supabase/member_subscriptions.sql). The owner
+  // checks each transaction ID on the Orange Money phone, then confirms or rejects it.
+  if (body.action === "list_payments") {
+    const { data, error } = await db.from("member_payments")
+      .select("id, plan, amount_pula, reference, payer_phone, status, owner_note, created_at, decided_at, member:member_id(id, first_name, age, gender, location, city, paid_until)")
+      .order("created_at", { ascending: false }).limit(200);
+    if (error) return json({ error: "Payments are not switched on yet. Apply supabase/member_subscriptions.sql first.", detail: error.message }, 500);
+    return json({ payments: data || [] });
+  }
+
+  if (body.action === "confirm_payment" || body.action === "reject_payment") {
+    if (typeof body.payment_id !== "string" || !uuid.test(body.payment_id)) return json({ error: "A valid payment ID is required." }, 400);
+    if (body.action === "confirm_payment") {
+      const { data, error } = await db.rpc("pk_confirm_member_payment", { p_payment_id: body.payment_id });
+      if (error) return json({ error: error.message || "Could not confirm the payment." }, 409);
+      return json({ confirmed: body.payment_id, paid_until: data && data[0] ? data[0].paid_until : null });
+    }
+    const note = typeof body.note === "string" ? body.note.slice(0, 300) : "";
+    const { error } = await db.rpc("pk_reject_member_payment", { p_payment_id: body.payment_id, p_note: note });
+    if (error) return json({ error: error.message || "Could not reject the payment." }, 409);
+    return json({ rejected: body.payment_id });
   }
 
   if (body.action === "list_reports") {

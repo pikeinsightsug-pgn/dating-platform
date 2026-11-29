@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://cyvkpcwjkeifpvegwhpt.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta name="referrer" content="same-origin">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#b32663">
+<link rel="icon" type="image/png" href="assets/app/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/app/apple-touch-icon.png">
+<title>Subscribe | P.K CONNECT – Find Your Person</title>
+<meta name="description" content="Subscribe to send messages on P.K CONNECT – P10 for 7 days or P30 for 30 days, paid with Orange Money.">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff8fb;color:#241b23;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+.wrap{max-width:720px;margin:0 auto;padding:24px 16px 48px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:inline-flex;flex-direction:column;line-height:1.05;font-weight:900;font-size:22px}.brand .brand-main span{color:#b32663}.brand .brand-sub{font-size:12px;font-weight:700;letter-spacing:.4px;color:#75666e;margin-top:2px}
+.actions{display:flex;gap:9px;flex-wrap:wrap}
+.btn,button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;padding:12px 18px;font:inherit;font-weight:800;cursor:pointer;background:#b32663;color:#fff;text-decoration:none}
+.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}
+h1{font-size:clamp(26px,6vw,34px);margin:22px 0 6px;letter-spacing:-.5px}.lead{margin:0 0 18px;color:#4a3640}
+.panel{background:#fff;border:1px solid #f3d6e2;border-radius:20px;padding:18px;margin:0 0 16px;box-shadow:0 10px 24px #8f1e510f}
+.panel h2{margin:0 0 10px;font-size:19px}
+.state{border-radius:16px;padding:14px 16px;margin:0 0 16px;font-weight:650}
+.state.ok{background:#ecfbf1;border:1px solid #b6e8c8;color:#14532d}.state.wait{background:#fff8e6;border:1px solid #f4dc9b;color:#6b4a00}.state.need{background:#fff0f5;border:1px solid #f4c6d7;color:#8f1e51}
+.plans{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.plan{position:relative;display:block;border:2px solid #f1c3d6;border-radius:18px;padding:16px;cursor:pointer;background:#fff}
+.plan input{position:absolute;opacity:0}.plan:has(input:checked){border-color:#b32663;background:#fff4f8;box-shadow:0 0 0 3px #b3266322}
+.plan b{display:block;font-size:28px;color:#a0124b;line-height:1.1}.plan span{display:block;font-weight:700}.plan small{color:#75666e}
+.plan .best{position:absolute;top:-11px;right:12px;padding:2px 10px;border-radius:999px;background:#1fa855;color:#fff;font-size:12px;font-weight:800}
+ol.steps{margin:0;padding-left:22px}ol.steps li{margin:0 0 8px}
+.payee{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0 0;padding:12px 14px;border-radius:14px;background:#fff7e0;border:1px solid #f6d48a}
+.payee .num{font-size:26px;font-weight:900;letter-spacing:1px;color:#7a4a00}.payee .name{font-weight:800}
+label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],input[type=tel]{width:100%;padding:12px;border:1px solid #e7ccd8;border-radius:12px;font:inherit;font-size:16px}
+.hint{display:block;font-size:13px;color:#75666e;margin-top:3px}.error{color:#b00020;font-weight:700;min-height:1px;margin:6px 0 0}
+.submit{width:100%;margin-top:16px;padding:15px}
+.history{list-style:none;margin:0;padding:0}.history li{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #f6e9ef;font-size:15px}.history li:last-child{border-bottom:0}
+.badge{font-size:13px;font-weight:800;border-radius:999px;padding:2px 9px}.badge.pending{background:#fff3cd;color:#7a5800}.badge.confirmed{background:#d9f7e4;color:#14532d}.badge.rejected{background:#fde2e2;color:#8a1010}
+.safety{font-size:14px;color:#4a3640;background:#fff;border-left:4px solid #b32663;padding:10px 14px;border-radius:10px}
+.hidden{display:none!important}.signed-in{font-size:14px;color:#75666e;margin:10px 0 0}
+@media (max-width:480px){.plans{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div class="brand"><span class="brand-main">P.K <span>CONNECT</span> ❤️</span><span class="brand-sub">Find Your Person</span></div>
+    <nav class="actions" aria-label="Member navigation">
+      <a class="btn secondary" href="discover.html">Discover</a><a class="btn secondary" href="messages.html">Messages</a>
+    </nav>
+  </header>
+  <p id="signed-in" class="signed-in hidden" role="status"></p>
+  <h1>💌 Subscribe to send messages</h1>
+  <p class="lead">Joining, browsing and reading messages are always free. A subscription lets you reply and start chats.</p>
+  <p id="status" class="state wait" role="status" aria-live="polite">Checking your account…</p>
+
+  <div id="buy" class="hidden">
+    <section class="panel" aria-labelledby="plans-title">
+      <h2 id="plans-title">1. Choose your plan</h2>
+      <div class="plans" role="radiogroup" aria-label="Plan">
+        <label class="plan"><input type="radio" name="plan" value="weekly" form="pay-form"><span>Weekly</span><b>P10</b><small>7 days of messaging</small></label>
+        <label class="plan"><input type="radio" name="plan" value="monthly" form="pay-form" checked><span class="best">Best value</span><span>Monthly</span><b>P30</b><small>30 days · save P10</small></label>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="how-title">
+      <h2 id="how-title">2. Pay with Orange Money</h2>
+      <ol class="steps">
+        <li>Open <strong>Orange Money</strong> on your phone and choose <strong>Send money</strong>.</li>
+        <li>Send <strong id="amount-text">P30</strong> to this number:</li>
+      </ol>
+      <div class="payee"><span class="num">72 650 984</span><span>Name shown: <span class="name">Oteng Kgomanyane</span></span></div>
+      <ol class="steps" start="3" style="margin-top:10px">
+        <li>Check that the name <strong>Oteng Kgomanyane</strong> appears before you confirm.</li>
+        <li>Keep the <strong>confirmation SMS</strong>. It contains the transaction ID.</li>
+      </ol>
+    </section>
+
+    <section class="panel" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">3. Tell us you've paid</h2>
+      <form id="pay-form" novalidate>
+        <label class="field" for="reference">Orange Money transaction ID</label>
+        <input id="reference" name="reference" type="text" autocomplete="off" autocapitalize="characters" maxlength="40" required>
+        <span class="hint">Copy it from the confirmation SMS, for example PP241128.1234.A12345.</span>
+        <label class="field" for="phone">Phone number you paid from</label>
+        <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required>
+        <span class="hint">We use it only to find your payment.</span>
+        <p id="form-error" class="error" role="alert"></p>
+        <button class="submit" type="submit">✅ I have paid – activate my subscription</button>
+      </form>
+    </section>
+  </div>
+
+  <section id="history-panel" class="panel hidden" aria-labelledby="history-title">
+    <h2 id="history-title">Your payments</h2>
+    <ul id="history" class="history"></ul>
+  </section>
+
+  <p class="safety">🛡️ <strong>Only pay on this page, to the number above.</strong> Nobody from P.K CONNECT will ask you to pay in a chat, on WhatsApp or by phone, and you should never send money to other members. Nothing is charged automatically and nothing renews by itself. Questions? WhatsApp us on <a href="https://wa.me/26772965279">+267 72 965 279</a>.</p>
+</main>
+<script src="assets/vendor/supabase-js-2.117.2.js"></script>
+<script src="assets/member-core.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const status = $("status");
+  const say = (text, kind) => { status.textContent = text; status.className = "state " + (kind || "wait"); };
+  const db = window.FYP && window.FYP.createClient();
+  if (!db) { say("Account service could not load. Refresh and try again.", "need"); return; }
+  const day = value => new Date(value).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+  const PLAN = { weekly: "Weekly · P10 · 7 days", monthly: "Monthly · P30 · 30 days" };
+  const STATE = { pending: "Waiting to be confirmed", confirmed: "Confirmed", rejected: "Not found" };
+
+  document.querySelectorAll("input[name=plan]").forEach(input => input.addEventListener("change", () => {
+    $("amount-text").textContent = input.value === "weekly" ? "P10" : "P30";
+  }));
+
+  async function loadHistory() {
+    const { data, error } = await db.from("member_payments").select("plan, status, created_at, owner_note").order("created_at", { ascending: false }).limit(20);
+    if (error || !data || !data.length) { $("history-panel").classList.add("hidden"); return; }
+    $("history").replaceChildren(...data.map(p => {
+      const li = document.createElement("li");
+      const left = document.createElement("span"); left.textContent = day(p.created_at) + " · " + PLAN[p.plan];
+      const badge = document.createElement("span"); badge.className = "badge " + p.status; badge.textContent = STATE[p.status] || p.status;
+      if (p.status === "rejected" && p.owner_note) badge.title = p.owner_note;
+      li.append(left, badge); return li;
+    }));
+    $("history-panel").classList.remove("hidden");
+  }
+
+  async function loadState() {
+    const { data, error } = await db.rpc("my_subscription");
+    if (error) {
+      if (window.FYP.isMissingFunction && window.FYP.isMissingFunction(error)) { say("✅ Messaging is free for everyone right now. No payment is needed.", "ok"); return; }
+      say("Could not check your subscription. Check your connection and refresh.", "need"); return;
+    }
+    const me = data && data[0];
+    if (!me) { window.location.replace("dashboard.html?profile=recovery"); return; }
+    const now = Date.now();
+    const paid = me.paid_until && new Date(me.paid_until).getTime() > now;
+    const free = me.free_until && new Date(me.free_until).getTime() > now;
+    if (!me.pays_for_messages) {
+      say(me.founding_member
+        ? "👑 You are one of our first 100 founding members – messaging is free for you, always. Thank you for being here early!"
+        : "✅ Good news: messaging is free for you. No payment is needed.", "ok");
+      $("buy").classList.add("hidden");
+    } else if (paid) {
+      say("✅ Your subscription is active until " + day(me.paid_until) + ". You can renew early below – the new days are added on top.", "ok");
+      $("buy").classList.remove("hidden");
+    } else if (me.pending_payments > 0) {
+      say("⏳ Thank you! We received your payment details and will confirm them soon (usually within a few hours). Messaging opens as soon as it is confirmed.", "wait");
+      $("buy").classList.remove("hidden");
+    } else if (free) {
+      say("🎁 Messaging is free for you until " + day(me.free_until) + ". After that, choose a plan below to keep chatting.", "ok");
+      $("buy").classList.remove("hidden");
+    } else {
+      say("💌 Choose a plan to reply to messages and start new chats.", "need");
+      $("buy").classList.remove("hidden");
+    }
+    await loadHistory();
+  }
+
+  $("pay-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget, button = form.querySelector("button");
+    const plan = (document.querySelector("input[name=plan]:checked") || {}).value;
+    const reference = $("reference").value.trim(), phone = $("phone").value.trim();
+    const problem = !plan ? "Choose a plan." : reference.length < 4 ? "Enter the transaction ID from your Orange Money SMS."
+      : !/^\+?[0-9\s()-]{7,20}$/.test(phone) ? "Enter the phone number you paid from." : "";
+    $("form-error").textContent = problem;
+    if (problem) return;
+    button.disabled = true; button.textContent = "Sending…";
+    const { error } = await db.rpc("submit_member_payment", { p_plan: plan, p_reference: reference, p_payer_phone: phone });
+    button.disabled = false; button.textContent = "✅ I have paid – activate my subscription";
+    if (error) {
+      const message = String(error.message || "");
+      $("form-error").textContent = /transaction ID|phone number|plan|already|waiting/i.test(message) ? message : "Something went wrong. Check your connection and try again.";
+      return;
+    }
+    form.reset();
+    await loadState();
+    status.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
+  (async () => {
+    const { data, error } = await db.auth.getSession();
+    if (error) { say("Your session could not be restored. Please sign in again.", "need"); return; }
+    if (!data.session) { window.location.replace("login.html"); return; }
+    const profile = await window.FYP.readOwnProfile(db, data.session.user);
+    if (!profile) { window.location.replace("dashboard.html?profile=recovery"); return; }
+    if (window.FYP.showSignedIn) window.FYP.showSignedIn(profile, data.session.user);
+    await loadState();
+  })().catch(() => say("Something went wrong. Check your connection and refresh.", "need"));
+})();
+</script>
+</body>
+</html>

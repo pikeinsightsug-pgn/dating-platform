@@ -1,0 +1,286 @@
+-- Paid messaging for men, by Orange Money (Botswana).
+--
+-- The owner's rules:
+--   * Joining, a profile, browsing and reading messages stay free for everyone.
+--   * The first 100 genuine members ("founding members") never pay.
+--   * From member 101, men pay to SEND messages: P10 for 7 days or P30 for 30 days.
+--     Women (and everyone who is not "Man") send messages free.
+--   * Payment is only possible where the owner has a payment method: Botswana for now.
+--     Men elsewhere message free until their country is added (see the end of this file).
+--   * Members who joined before this file was first applied get 7 days free.
+--
+-- How a payment works: the member sends money with Orange Money to the number on the
+-- website's Upgrade page, then types the Orange Money transaction ID there. The owner checks
+-- it on the Orange Money phone and presses "Confirm" in the owner console. Nothing is charged
+-- automatically and no card details are ever collected.
+--
+-- Safety of the rules:
+--   * Members cannot give themselves founding, paid or free time: those columns are set here
+--     only (no column grants; a trigger overrides them on every new profile).
+--   * "Pays for messages" is recorded once and stays even if the member later edits their
+--     gender or country, so it cannot be avoided by changing a profile field. Only the owner
+--     can clear it (for example a woman who picked "Man" by mistake):
+--       update public.members set pays_for_messages = false where id = '<member id>';
+--   * The check runs on the messages table itself, so every way of sending is covered. The
+--     official founder account and the owner's test accounts are never asked to pay.
+--
+-- Apply after the other setup files. Additive and safe to rerun: no member, message, photo,
+-- like or report is deleted. To switch paid messaging off again, run:
+--   drop trigger if exists require_message_subscription on public.member_messages;
+begin;
+
+do $preflight$
+begin
+  if to_regclass('public.members') is null
+     or to_regclass('public.member_messages') is null
+     or to_regprocedure('public.current_member_id()') is null
+     or not exists (select 1 from information_schema.columns
+                    where table_schema = 'public' and table_name = 'members' and column_name = 'is_official') then
+    raise exception 'Apply the earlier checked-in setup files first (including official_account.sql); no changes applied';
+  end if;
+end;
+$preflight$;
+
+-- Owner settings (read by the functions below; members cannot read or change them).
+create table if not exists public.pk_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.pk_settings enable row level security;
+revoke all on public.pk_settings from public, anon, authenticated;
+insert into public.pk_settings (key, value) values ('payment_countries', '["Botswana"]'::jsonb)
+  on conflict (key) do nothing;
+
+alter table public.members add column if not exists founding_member boolean not null default false;
+alter table public.members add column if not exists pays_for_messages boolean not null default false;
+alter table public.members add column if not exists paid_until timestamptz;
+alter table public.members add column if not exists free_until timestamptz;
+revoke update (founding_member, pays_for_messages, paid_until, free_until) on public.members from public, anon, authenticated;
+
+-- Countries where men from member 101 pay. ["*"] means everywhere.
+create or replace function public.pk_payment_country(p_location text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select coalesce((select s.value ? '*' or s.value ? coalesce(p_location, '')
+                   from public.pk_settings s where s.key = 'payment_countries'), false)
+$$;
+revoke all on function public.pk_payment_country(text) from public, anon, authenticated;
+
+-- Founding status and "pays for messages" for new profiles; members cannot set them.
+create or replace function public.pk_member_billing_on_insert()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  new.founding_member := coalesce(new.is_test_account, false) = false
+    and coalesce(new.is_official, false) = false
+    and (select count(*) from public.members m
+         where coalesce(m.is_test_account, false) = false and coalesce(m.is_official, false) = false) < 100;
+  new.paid_until := null;
+  new.free_until := null;
+  new.pays_for_messages := not new.founding_member and new.gender = 'Man' and public.pk_payment_country(new.location);
+  return new;
+end;
+$$;
+revoke all on function public.pk_member_billing_on_insert() from public, anon, authenticated;
+drop trigger if exists member_billing_on_insert on public.members;
+create trigger member_billing_on_insert before insert on public.members
+  for each row execute function public.pk_member_billing_on_insert();
+
+-- Becoming a non-founding man in a payment country later (by editing the profile) also
+-- records "pays for messages". Editing it away again never clears it.
+create or replace function public.pk_member_billing_on_update()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not new.pays_for_messages and not new.founding_member
+     and new.gender = 'Man' and public.pk_payment_country(new.location)
+     and (new.gender is distinct from old.gender or new.location is distinct from old.location) then
+    new.pays_for_messages := true;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.pk_member_billing_on_update() from public, anon, authenticated;
+drop trigger if exists member_billing_on_update on public.members;
+create trigger member_billing_on_update before update of gender, location on public.members
+  for each row execute function public.pk_member_billing_on_update();
+
+-- First apply only: founding members, who pays, and 7 free days for everyone already here.
+do $first_apply$
+begin
+  if not exists (select 1 from public.pk_settings where key = 'payments_started_at') then
+    update public.members m set founding_member = true
+    from (select id from public.members
+          where coalesce(is_test_account, false) = false and coalesce(is_official, false) = false
+          order by created_at, id limit 100) first100
+    where m.id = first100.id;
+    update public.members set pays_for_messages = true
+    where not founding_member and gender = 'Man' and public.pk_payment_country(location);
+    update public.members set free_until = now() + interval '7 days'
+    where not founding_member and free_until is null;
+    insert into public.pk_settings (key, value) values ('payments_started_at', to_jsonb(now()));
+  end if;
+end;
+$first_apply$;
+
+-- True when this member must have a subscription to send a message right now.
+create or replace function public.pk_must_pay(p_member_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select coalesce((
+    select m.pays_for_messages and not m.founding_member
+       and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
+       and coalesce(m.paid_until, '-infinity') <= now()
+       and coalesce(m.free_until, '-infinity') <= now()
+    from public.members m where m.id = p_member_id), false)
+$$;
+revoke all on function public.pk_must_pay(uuid) from public, anon, authenticated;
+
+create or replace function public.pk_require_message_subscription()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  if public.pk_must_pay(new.sender_member_id) then
+    raise exception 'Subscribe to send messages: P10 for 7 days or P30 for 30 days. Open the Upgrade page to pay with Orange Money.'
+      using errcode = 'PK402';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.pk_require_message_subscription() from public, anon, authenticated;
+drop trigger if exists require_message_subscription on public.member_messages;
+create trigger require_message_subscription before insert on public.member_messages
+  for each row execute function public.pk_require_message_subscription();
+
+-- Payments members report, for the owner to confirm.
+create table if not exists public.member_payments (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null references public.members(id) on delete cascade,
+  plan text not null check (plan in ('weekly', 'monthly')),
+  amount_pula integer not null check (amount_pula in (10, 30)),
+  reference text not null check (length(reference) between 4 and 40),
+  payer_phone text not null check (payer_phone ~ '^\+?[0-9]{7,15}$'),
+  status text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected')),
+  owner_note text check (owner_note is null or length(owner_note) <= 300),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz
+);
+create unique index if not exists member_payments_reference_key on public.member_payments (upper(reference));
+create index if not exists member_payments_member_idx on public.member_payments (member_id, created_at desc);
+alter table public.member_payments enable row level security;
+revoke all on public.member_payments from public, anon, authenticated;
+grant select on public.member_payments to authenticated;
+-- The signed-in member's own profile id, for the read rule below (reveals nothing else).
+create or replace function public.pk_my_member_id()
+returns uuid language sql stable security definer set search_path = ''
+as $$ select public.current_member_id() $$;
+revoke all on function public.pk_my_member_id() from public, anon;
+grant execute on function public.pk_my_member_id() to authenticated;
+drop policy if exists "members read their own payments" on public.member_payments;
+create policy "members read their own payments" on public.member_payments
+  for select to authenticated using (member_id = public.pk_my_member_id());
+
+-- A member reports an Orange Money payment (the owner confirms it later).
+create or replace function public.submit_member_payment(p_plan text, p_reference text, p_payer_phone text)
+returns uuid language plpgsql volatile security definer set search_path = ''
+as $$
+declare
+  me uuid := public.current_member_id();
+  ref text := upper(regexp_replace(coalesce(p_reference, ''), '\s+', '', 'g'));
+  phone text := regexp_replace(coalesce(p_payer_phone, ''), '[\s()-]+', '', 'g');
+  new_id uuid;
+begin
+  if me is null then
+    raise exception 'Sign in first.' using errcode = '42501';
+  end if;
+  if p_plan not in ('weekly', 'monthly') then
+    raise exception 'Choose the weekly (P10) or monthly (P30) plan.' using errcode = '22023';
+  end if;
+  if ref !~ '^[A-Z0-9.\-]{4,40}$' then
+    raise exception 'Enter the transaction ID from your Orange Money confirmation SMS.' using errcode = '22023';
+  end if;
+  if phone !~ '^\+?[0-9]{7,15}$' then
+    raise exception 'Enter the phone number you paid from.' using errcode = '22023';
+  end if;
+  if (select count(*) from public.member_payments p where p.member_id = me and p.status = 'pending') >= 3 then
+    raise exception 'You already have payments waiting to be confirmed. We will check them soon.' using errcode = '54000';
+  end if;
+  if exists (select 1 from public.member_payments p where upper(p.reference) = ref) then
+    raise exception 'This transaction ID has already been submitted.' using errcode = '23505';
+  end if;
+  insert into public.member_payments (member_id, plan, amount_pula, reference, payer_phone)
+  values (me, p_plan, case p_plan when 'weekly' then 10 else 30 end, ref, phone)
+  returning id into new_id;
+  return new_id;
+end;
+$$;
+revoke all on function public.submit_member_payment(text, text, text) from public, anon;
+grant execute on function public.submit_member_payment(text, text, text) to authenticated;
+
+-- What the signed-in member needs to know: whether they must pay, until when they can send.
+create or replace function public.my_subscription()
+returns table (must_pay boolean, pays_for_messages boolean, founding_member boolean,
+               paid_until timestamptz, free_until timestamptz, pending_payments integer)
+language sql stable security definer set search_path = ''
+as $$
+  select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
+           and not coalesce(m.is_test_account, false),
+         m.founding_member, m.paid_until, m.free_until,
+         (select count(*)::integer from public.member_payments p where p.member_id = m.id and p.status = 'pending')
+  from public.members m where m.id = public.current_member_id()
+$$;
+revoke all on function public.my_subscription() from public, anon;
+grant execute on function public.my_subscription() to authenticated;
+
+-- Owner actions (called only by the admin-members Edge Function with the service key).
+create or replace function public.pk_confirm_member_payment(p_payment_id uuid)
+returns table (member_id uuid, paid_until timestamptz)
+language plpgsql volatile security definer set search_path = ''
+as $$
+declare
+  pay public.member_payments;
+begin
+  select * into pay from public.member_payments p where p.id = p_payment_id for update;
+  if pay.id is null then
+    raise exception 'Payment not found.' using errcode = 'P0002';
+  end if;
+  if pay.status <> 'pending' then
+    raise exception 'This payment was already %.', pay.status using errcode = '22023';
+  end if;
+  update public.member_payments p set status = 'confirmed', decided_at = now() where p.id = pay.id;
+  return query
+  update public.members m
+     set paid_until = greatest(now(), coalesce(m.paid_until, now()))
+                      + case pay.plan when 'weekly' then interval '7 days' else interval '30 days' end
+   where m.id = pay.member_id
+  returning m.id, m.paid_until;
+end;
+$$;
+revoke all on function public.pk_confirm_member_payment(uuid) from public, anon, authenticated;
+grant execute on function public.pk_confirm_member_payment(uuid) to service_role;
+
+create or replace function public.pk_reject_member_payment(p_payment_id uuid, p_note text)
+returns void language plpgsql volatile security definer set search_path = ''
+as $$
+begin
+  update public.member_payments p
+     set status = 'rejected', decided_at = now(), owner_note = left(nullif(trim(coalesce(p_note, '')), ''), 300)
+   where p.id = p_payment_id and p.status = 'pending';
+  if not found then
+    raise exception 'Payment not found or already decided.' using errcode = 'P0002';
+  end if;
+end;
+$$;
+revoke all on function public.pk_reject_member_payment(uuid, text) from public, anon, authenticated;
+grant execute on function public.pk_reject_member_payment(uuid, text) to service_role;
+grant select on public.member_payments to service_role;
+grant select, update on public.pk_settings to service_role;
+
+commit;
+
+-- To ask men in more countries to pay once you can take payments there (example):
+--   update public.pk_settings set value = '["Botswana","Zambia"]' where key = 'payment_countries';
+--   update public.members set pays_for_messages = true
+--   where not founding_member and gender = 'Man' and public.pk_payment_country(location);
+-- New members who join after that are covered automatically. ["*"] means every country.

@@ -80,6 +80,9 @@ input{font:inherit;padding:12px;border:1px solid #e5cbd7;border-radius:10px;widt
 <div class="panel"><div class="row"><h2>Original registrations (Google Form)</h2><button id="legacy-toggle" class="secondary" type="button">Show</button></div>
 <p class="muted">The archived original answers. Linking records which member profile belongs to the person; it never changes, merges or approves the profile. Verify the person first (for example on WhatsApp). Contact details here are private — never share this page.</p>
 <div id="legacy-summary" class="muted">Load registrations to see the archive.</div><div id="legacy" class="hidden"></div></div>
+<div class="panel" id="payments-panel"><div class="row"><h2 id="payments-title">💳 Orange Money payments</h2><button id="payments-refresh" class="secondary" type="button">Refresh</button></div>
+<p class="muted">Check each transaction ID on the Orange Money phone (72 650 984) first. Confirm only payments that really arrived; the member can send messages straight away. Reject anything you cannot find.</p>
+<div id="payments" class="muted">Load registrations to see payments.</div></div>
 <div class="panel"><div class="row"><h2 id="reports-title">Open member reports</h2></div><div id="reports" class="muted">Load registrations to see reports.</div></div>
 <div class="row"><h2>Member profiles</h2><button id="refresh" class="secondary">Refresh records</button></div><div id="members"></div>
 </section></main>
@@ -121,7 +124,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     return data;
   }
   // The admin-members version this console was written for (FUNCTION_VERSION in its index.ts).
-  const EXPECTED_FUNCTION_VERSION = "2026-11-25a";
+  const EXPECTED_FUNCTION_VERSION = "2026-11-29a";
   // A feature whose Edge Function code is not deployed yet must not break the console.
   const notDeployed = error => error && error.unsupported
     ? "This feature needs the latest admin-members Edge Function. Redeploy it (see supabase/ADMIN_APPROVAL_SETUP.md)."
@@ -276,6 +279,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     const [accountResult] = await Promise.allSettled([invoke("list_unlinked_accounts")]);
     loadGrowth();
     loadReports().catch(e => { $("reports").textContent = notDeployed(e); });
+    loadPayments().catch(e => { $("payments").textContent = notDeployed(e); });
     loadLegacy().catch(e => { $("legacy-summary").textContent = notDeployed(e); });
     const m = data.metrics;
     $("total").textContent = m.total;
@@ -455,6 +459,49 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
       root.append(card);
     });
   }
+
+  // Orange Money payments (supabase/member_subscriptions.sql): newest waiting ones first.
+  async function loadPayments() {
+    const data = await invoke("list_payments");
+    const root = $("payments"); root.innerHTML = "";
+    const payments = data.payments || [];
+    const waiting = payments.filter(p => p.status === "pending");
+    $("payments-title").textContent = "💳 Orange Money payments" + (waiting.length ? " (" + waiting.length + " to confirm)" : "");
+    if (!payments.length) { root.textContent = "No payments reported yet."; return; }
+    const plan = p => p.plan === "weekly" ? "Weekly · P10 · 7 days" : "Monthly · P30 · 30 days";
+    [...waiting, ...payments.filter(p => p.status !== "pending").slice(0, 30)].forEach(p => {
+      const m = p.member || {};
+      const card = el("article", null, "member");
+      card.append(el("h3", (m.first_name || "member") + (m.age ? ", " + m.age : "") + " — " + plan(p)));
+      card.append(el("p", "Transaction ID: " + p.reference + " · paid from " + p.payer_phone + " · reported " + new Date(p.created_at).toLocaleString(), "bio"));
+      card.append(el("p", [m.gender, m.city, m.location].filter(Boolean).join(" · ") + (m.paid_until && new Date(m.paid_until) > new Date() ? " · subscribed until " + new Date(m.paid_until).toLocaleDateString() : ""), "muted"));
+      if (p.status === "pending") {
+        const row = el("div", null, "actions");
+        const ok = el("button", "✅ Confirm – money arrived");
+        ok.onclick = () => decidePayment("confirm_payment", p, "Confirm " + plan(p) + " for " + (m.first_name || "this member") + "? Only confirm if transaction " + p.reference + " is on the Orange Money phone.");
+        const no = el("button", "Not found – reject", "secondary");
+        no.onclick = () => decidePayment("reject_payment", p, null);
+        row.append(ok, no); card.append(row);
+      } else {
+        card.append(el("p", (p.status === "confirmed" ? "✅ Confirmed " : "❌ Rejected ") + (p.decided_at ? new Date(p.decided_at).toLocaleString() : "") + (p.owner_note ? " — " + p.owner_note : ""), "muted"));
+      }
+      root.append(card);
+    });
+  }
+  async function decidePayment(action, payment, question) {
+    try {
+      let note = "";
+      if (action === "reject_payment") {
+        note = prompt("Reject this payment? Optional note the member will see (for example: Transaction not found):", "Transaction not found on the Orange Money phone");
+        if (note === null) return;
+      } else if (!confirm(question)) return;
+      say(action === "confirm_payment" ? "Confirming payment…" : "Rejecting payment…");
+      await invoke(action, undefined, { payment_id: payment.id, note });
+      say(action === "confirm_payment" ? "Payment confirmed. The member can send messages now." : "Payment rejected.");
+      await loadPayments();
+    } catch (e) { say(e.message || "Could not update the payment."); }
+  }
+  $("payments-refresh").onclick = () => loadPayments().catch(e => { $("payments").textContent = notDeployed(e); });
 
   // Reports and automatic scam alerts, grouped by member, with Dismiss / Ban / Restore.
   async function loadReports() {
