@@ -6,16 +6,25 @@ create function pg_temp.seed(n integer) returns uuid language sql as $$
 $$;
 
 -- First apply ------------------------------------------------------------------------------
-select t_assert((select bool_and(founding_member) from members where first_name ~ '^Seed([1-9]|[1-9][0-9]|100)$'), 'SUBSCRIPTIONS: the first 100 genuine members are founding members');
-select t_assert((select not bool_or(founding_member) from members where first_name in ('Seed101','Seed102','Seed103','Seed104','Seed105')), 'SUBSCRIPTIONS: member 101 onwards is not a founding member');
-select t_assert((select not pays_for_messages from members where id = pg_temp.seed(1)), 'SUBSCRIPTIONS: a founding man in Botswana never pays');
-select t_assert((select pays_for_messages from members where id = pg_temp.seed(101)), 'SUBSCRIPTIONS: a man who joined after the first 100, in Botswana, pays for messages');
+select t_assert((select pays_for_messages from members where id = pg_temp.seed(1)), 'SUBSCRIPTIONS: even the very first man in Botswana pays (the first 100 are not exempt)');
+select t_assert((select pays_for_messages from members where id = pg_temp.seed(101)), 'SUBSCRIPTIONS: a later man in Botswana pays for messages');
 select t_assert((select not pays_for_messages from members where id = pg_temp.seed(102)), 'SUBSCRIPTIONS: a woman never pays');
 select t_assert((select not pays_for_messages from members where id = pg_temp.seed(103)), 'SUBSCRIPTIONS: a man outside the payment countries does not pay yet');
-select t_assert((select free_until between now() + interval '6 days 23 hours' and now() + interval '7 days 1 minute' from members where id = pg_temp.seed(101)), 'SUBSCRIPTIONS: members already here when payments start get 7 free days');
-select t_assert((select free_until is null from members where id = pg_temp.seed(1)), 'SUBSCRIPTIONS: founding members need no free days');
-select t_assert(not pk_must_pay(pg_temp.seed(101)), 'SUBSCRIPTIONS: during the 7 free days nobody is asked to pay');
+select t_assert((select bool_and(free_until between now() + interval '6 days 23 hours' and now() + interval '7 days 1 minute') from members where first_name like 'Seed%'), 'SUBSCRIPTIONS: everyone already here when payments start gets 7 free days');
+select t_assert(not pk_must_pay(pg_temp.seed(1)) and not pk_must_pay(pg_temp.seed(101)), 'SUBSCRIPTIONS: during the 7 free days nobody is asked to pay');
 select t_assert((select count(*) = 1 from pk_settings where key = 'payments_started_at'), 'SUBSCRIPTIONS: rerunning the file does not restart the free days');
+
+-- Upgrading from the earlier version, where the first 100 messaged free: a founding man who
+-- was exempt now pays too, after 7 free days counted from the update.
+update members set founding_member = true, pays_for_messages = false, free_until = null where id = pg_temp.seed(1);
+delete from pk_settings where key = 'founding_members_pay';
+\set QUIET 1
+set client_min_messages = warning;
+\i supabase/member_subscriptions.sql
+\i supabase/member_subscriptions.sql
+set client_min_messages = notice;
+select t_assert((select pays_for_messages and free_until between now() + interval '6 days 23 hours' and now() + interval '7 days 1 minute' from members where id = pg_temp.seed(1)), 'SUBSCRIPTIONS: after the update, a founding man pays too, after 7 free days');
+select t_assert((select free_until < now() + interval '7 days 1 minute' from members where id = pg_temp.seed(1)), 'SUBSCRIPTIONS: rerunning the update does not keep adding free days');
 
 -- New members after payments start ---------------------------------------------------------
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
@@ -29,13 +38,13 @@ create function pg_temp.sub(n integer) returns uuid language sql as $$
 $$;
 select set_config('t.kgosi', pg_temp.sub(1)::text, false), set_config('t.naledi', pg_temp.sub(2)::text, false),
        set_config('t.chanda', pg_temp.sub(3)::text, false), set_config('t.tumelo', pg_temp.sub(4)::text, false);
-select t_assert((select pays_for_messages and not founding_member and free_until is null from members where id = pg_temp.sub(1)), 'SUBSCRIPTIONS: a new man in Botswana pays from the start (no free days)');
+select t_assert((select pays_for_messages and free_until is null from members where id = pg_temp.sub(1)), 'SUBSCRIPTIONS: a new man in Botswana pays from the start (no free days)');
 
 begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000001', true); set local role authenticated;
 select t_denied('select send_member_message(''' || current_setting('t.naledi') || '''::uuid, ''Hello Naledi'')', 'SUBSCRIPTIONS: a man who must pay cannot send a message');
-select t_assert((select must_pay and pays_for_messages and not founding_member and pending_payments = 0 from my_subscription()), 'SUBSCRIPTIONS: the member can see that he needs a subscription');
+select t_assert((select must_pay and pays_for_messages and pending_payments = 0 from my_subscription()), 'SUBSCRIPTIONS: the member can see that he needs a subscription');
 select t_denied('update members set paid_until = now() + interval ''1 year'' where user_id = auth.uid()', 'SUBSCRIPTIONS: a member cannot give himself paid time');
-select t_denied('update members set founding_member = true where user_id = auth.uid()', 'SUBSCRIPTIONS: a member cannot make himself a founding member');
+select t_denied('update members set free_until = now() + interval ''1 year'' where user_id = auth.uid()', 'SUBSCRIPTIONS: a member cannot give himself free time');
 select t_denied('update members set pays_for_messages = false where user_id = auth.uid()', 'SUBSCRIPTIONS: a member cannot switch off paying');
 select t_denied('select pk_confirm_member_payment(gen_random_uuid())', 'SUBSCRIPTIONS: a member cannot confirm payments');
 commit;
@@ -60,7 +69,7 @@ commit;
 -- Profiles inserted with paid or founding status are corrected.
 insert into members (first_name, age, gender, location, city, relationship_goal, bio, founding_member, paid_until, free_until)
 values ('Sneaky', 30, 'Man', 'Botswana', 'Gaborone', 'Marriage', 'x', true, now() + interval '1 year', now() + interval '1 year');
-select t_assert((select not founding_member and paid_until is null and free_until is null and pays_for_messages from members where first_name = 'Sneaky'), 'SUBSCRIPTIONS: a new profile cannot arrive with founding, paid or free time');
+select t_assert((select not founding_member and paid_until is null and free_until is null and pays_for_messages from members where first_name = 'Sneaky'), 'SUBSCRIPTIONS: a new profile cannot arrive with paid or free time');
 
 -- Reporting a payment ------------------------------------------------------------------------
 begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000001', true); set local role authenticated;

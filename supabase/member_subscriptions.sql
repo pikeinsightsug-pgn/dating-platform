@@ -2,8 +2,8 @@
 --
 -- The owner's rules:
 --   * Joining, a profile, browsing and reading messages stay free for everyone.
---   * The first 100 genuine members ("founding members") never pay.
---   * From member 101, men pay to SEND messages: P10 for 7 days or P30 for 30 days.
+--   * Men pay to SEND messages: P10 for 7 days or P30 for 30 days. This includes the first
+--     100 members (the owner's decision: they joined free; messaging is a separate service).
 --     Women (and everyone who is not "Man") send messages free.
 --   * Payment is only possible where the owner has a payment method: Botswana for now.
 --     Men elsewhere message free until their country is added (see the end of this file).
@@ -15,7 +15,7 @@
 -- automatically and no card details are ever collected.
 --
 -- Safety of the rules:
---   * Members cannot give themselves founding, paid or free time: those columns are set here
+--   * Members cannot give themselves paid or free time: those columns are set here
 --     only (no column grants; a trigger overrides them on every new profile).
 --   * "Pays for messages" is recorded once and stays even if the member later edits their
 --     gender or country, so it cannot be avoided by changing a profile field. Only the owner
@@ -72,13 +72,11 @@ create or replace function public.pk_member_billing_on_insert()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
-  new.founding_member := coalesce(new.is_test_account, false) = false
-    and coalesce(new.is_official, false) = false
-    and (select count(*) from public.members m
-         where coalesce(m.is_test_account, false) = false and coalesce(m.is_official, false) = false) < 100;
+  -- founding_member comes from an earlier version of this file and no longer exempts anyone.
+  new.founding_member := false;
   new.paid_until := null;
   new.free_until := null;
-  new.pays_for_messages := not new.founding_member and new.gender = 'Man' and public.pk_payment_country(new.location);
+  new.pays_for_messages := new.gender = 'Man' and public.pk_payment_country(new.location);
   return new;
 end;
 $$;
@@ -87,13 +85,13 @@ drop trigger if exists member_billing_on_insert on public.members;
 create trigger member_billing_on_insert before insert on public.members
   for each row execute function public.pk_member_billing_on_insert();
 
--- Becoming a non-founding man in a payment country later (by editing the profile) also
+-- Becoming a man in a payment country later (by editing the profile) also
 -- records "pays for messages". Editing it away again never clears it.
 create or replace function public.pk_member_billing_on_update()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
-  if not new.pays_for_messages and not new.founding_member
+  if not new.pays_for_messages
      and new.gender = 'Man' and public.pk_payment_country(new.location)
      and (new.gender is distinct from old.gender or new.location is distinct from old.location) then
     new.pays_for_messages := true;
@@ -106,30 +104,41 @@ drop trigger if exists member_billing_on_update on public.members;
 create trigger member_billing_on_update before update of gender, location on public.members
   for each row execute function public.pk_member_billing_on_update();
 
--- First apply only: founding members, who pays, and 7 free days for everyone already here.
+-- First apply only: who pays, and 7 free days for everyone already here.
 do $first_apply$
 begin
   if not exists (select 1 from public.pk_settings where key = 'payments_started_at') then
-    update public.members m set founding_member = true
-    from (select id from public.members
-          where coalesce(is_test_account, false) = false and coalesce(is_official, false) = false
-          order by created_at, id limit 100) first100
-    where m.id = first100.id;
     update public.members set pays_for_messages = true
-    where not founding_member and gender = 'Man' and public.pk_payment_country(location);
+    where gender = 'Man' and public.pk_payment_country(location);
     update public.members set free_until = now() + interval '7 days'
-    where not founding_member and free_until is null;
+    where free_until is null;
     insert into public.pk_settings (key, value) values ('payments_started_at', to_jsonb(now()));
   end if;
 end;
 $first_apply$;
+
+-- If an earlier version of this file (which let the first 100 members message free) was
+-- already applied: those founding men now pay too, after 7 free days from today. Runs once.
+do $founding_men_pay$
+begin
+  if not exists (select 1 from public.pk_settings where key = 'founding_members_pay') then
+    update public.members
+       set free_until = greatest(coalesce(free_until, now()), now() + interval '7 days')
+     where founding_member and not pays_for_messages
+       and gender = 'Man' and public.pk_payment_country(location);
+    update public.members set pays_for_messages = true
+     where not pays_for_messages and gender = 'Man' and public.pk_payment_country(location);
+    insert into public.pk_settings (key, value) values ('founding_members_pay', to_jsonb(now()));
+  end if;
+end;
+$founding_men_pay$;
 
 -- True when this member must have a subscription to send a message right now.
 create or replace function public.pk_must_pay(p_member_id uuid)
 returns boolean language sql stable security definer set search_path = ''
 as $$
   select coalesce((
-    select m.pays_for_messages and not m.founding_member
+    select m.pays_for_messages
        and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
        and coalesce(m.paid_until, '-infinity') <= now()
        and coalesce(m.free_until, '-infinity') <= now()
@@ -219,14 +228,15 @@ revoke all on function public.submit_member_payment(text, text, text) from publi
 grant execute on function public.submit_member_payment(text, text, text) to authenticated;
 
 -- What the signed-in member needs to know: whether they must pay, until when they can send.
+drop function if exists public.my_subscription();
 create or replace function public.my_subscription()
-returns table (must_pay boolean, pays_for_messages boolean, founding_member boolean,
+returns table (must_pay boolean, pays_for_messages boolean,
                paid_until timestamptz, free_until timestamptz, pending_payments integer)
 language sql stable security definer set search_path = ''
 as $$
   select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
            and not coalesce(m.is_test_account, false),
-         m.founding_member, m.paid_until, m.free_until,
+         m.paid_until, m.free_until,
          (select count(*)::integer from public.member_payments p where p.member_id = m.id and p.status = 'pending')
   from public.members m where m.id = public.current_member_id()
 $$;
@@ -282,5 +292,5 @@ commit;
 -- To ask men in more countries to pay once you can take payments there (example):
 --   update public.pk_settings set value = '["Botswana","Zambia"]' where key = 'payment_countries';
 --   update public.members set pays_for_messages = true
---   where not founding_member and gender = 'Man' and public.pk_payment_country(location);
+--   where gender = 'Man' and public.pk_payment_country(location);
 -- New members who join after that are covered automatically. ["*"] means every country.
