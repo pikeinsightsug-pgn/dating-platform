@@ -12,7 +12,7 @@ test("quick join, then complete the profile", async (t) => {
   await t.test("the join page asks only the basics, reassures, and offers WhatsApp help", async () => {
     await page.goto(env.base + "account.html");
     assert.match(await page.textContent("#register-title"), /30 seconds/);
-    assert.match(await page.textContent(".trust-strip"), /free.*Private.*Report.*block/s);
+    assert.match(await page.textContent(".trust-strip"), /Free to join.*Private.*Report.*block/s);
     assert.match(await page.getAttribute("#whatsapp-help", "href"), /^https:\/\/wa\.me\/\d+/);
     assert.equal(await page.isVisible("#relationship_goal"), false, "goal is folded away");
     assert.equal(await page.isVisible('input[name=seeking_gender]'), false, "who to meet is folded away");

@@ -25,7 +25,8 @@ test("launch pages", async (t) => {
       assert.ok(await page.locator("a.btn[href='account.html']", { hasText: "Join now" }).first().isVisible());
       assert.ok(await page.locator("a.btn[href='login.html']", { hasText: "Log in" }).first().isVisible());
       assert.match(await page.textContent("body"), /registration does not require any payment/i);
-      assert.doesNotMatch(await page.textContent("body"), /first 100|free founding|join free/i);
+      assert.doesNotMatch(await page.textContent("body"), /free founding|join free/i);
+      assert.match(await page.textContent(".free-banner"), /P10 a week or P30 a month/, "who pays and how much is said before anyone joins");
       assert.ok(await page.locator("a[href='mailto:pikeinsightsug@gmail.com']").count() >= 2);
       assert.ok(await page.locator("a[href='privacy.html']").count() >= 1);
       assert.ok(await page.locator("#how").count() && await page.locator("#privacy").count() && await page.locator("#contact").count());
