@@ -294,3 +294,10 @@ commit;
 --   update public.members set pays_for_messages = true
 --   where gender = 'Man' and public.pk_payment_country(location);
 -- New members who join after that are covered automatically. ["*"] means every country.
+
+-- Payment helpers: people (for example the holder of the Orange Money phone) who may confirm
+-- or reject payments on pkconnectonline.com/admin/payments.html, and nothing else. They sign
+-- in with their own account (Supabase > Authentication > Users > Invite user). To set them:
+--   insert into public.pk_settings (key, value) values ('payment_helpers', '["helper@example.com"]')
+--   on conflict (key) do update set value = excluded.value, updated_at = now();
+-- To remove all helpers:  delete from public.pk_settings where key = 'payment_helpers';

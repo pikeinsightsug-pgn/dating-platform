@@ -74,6 +74,53 @@ test("men in Botswana subscribe to send messages", async (t) => {
     assert.ok(days > 6.9 && days <= 7.01, "7 days of messaging");
   });
 
+  await t.test("Oteng, a payment helper, confirms payments on her own page and can do nothing else", async () => {
+    await env.sql("insert into auth.users (email, email_confirmed_at) values ('oteng@test.invalid', now())");
+    env.gateway.passwords.set("oteng@test.invalid", "Oteng-pass-123");
+    await env.sql(`insert into public.pk_settings (key, value) values ('payment_helpers', '["OTENG@test.invalid"]')
+                   on conflict (key) do update set value = excluded.value`);
+    // Kgosi renews early with a monthly payment.
+    await kgosi.goto(env.base + "upgrade.html");
+    await kgosi.waitForFunction(() => /active until/.test(document.getElementById("status").textContent));
+    await kgosi.fill("#reference", "PP241129.0900.C88888"); await kgosi.fill("#phone", "72111222");
+    await kgosi.click("#pay-form button[type=submit]");
+    await kgosi.waitForFunction(() => /Waiting to be confirmed/.test(document.getElementById("history").textContent));
+
+    const oteng = await env.newPage({ mobile: true });
+    await oteng.goto(env.base + "admin/payments.html");
+    await oteng.fill("#email", "oteng@test.invalid"); await oteng.fill("#password", "Oteng-pass-123");
+    await oteng.click("#signin-form button[type=submit]");
+    await oteng.waitForFunction(() => /Waiting to be confirmed \(1\)/.test(document.getElementById("waiting-title").textContent));
+    const card = oteng.locator("#waiting article");
+    assert.match(await card.textContent(), /Kgosi.*PP241129\.0900\.C88888.*72111222/s);
+    assert.doesNotMatch(await card.textContent(), /Botswana|Gaborone|Man\b/, "she sees only what she needs to match the payment");
+    const before = (await env.sql("select paid_until from public.members where first_name = 'Kgosi'")).rows[0].paid_until;
+    await card.getByRole("button", { name: /Confirm/ }).click();
+    await oteng.waitForFunction(() => /can send messages now/.test(document.getElementById("status").textContent));
+    const after = (await env.sql("select paid_until from public.members where first_name = 'Kgosi'")).rows[0].paid_until;
+    assert.ok(Math.abs((new Date(after) - new Date(before)) / 86400000 - 30) < 0.01, "30 more days on top of the time left");
+    const overflow = await oteng.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 1, "her page fits a phone");
+
+    // She cannot use any owner action, and ordinary members cannot see payments at all.
+    const statuses = await oteng.evaluate(async url => {
+      const db = window.FYP.createClient();
+      const { data } = await db.auth.getSession();
+      const call = (action, extra = {}) => fetch(url + "/functions/v1/admin-members", { method: "POST",
+        headers: { "Content-Type": "application/json", apikey: "x", Authorization: "Bearer " + data.session.access_token },
+        body: JSON.stringify({ action, ...extra }) }).then(r => r.status);
+      return { list: await call("list"), approve: await call("approve", { member_id: "00000000-0000-4000-8000-000000000000" }), growth: await call("growth") };
+    }, SUPABASE);
+    assert.deepEqual(statuses, { list: 403, approve: 403, growth: 403 });
+    const member = await kgosi.evaluate(async url => {
+      const { data } = await window.FYP.createClient().auth.getSession();
+      return fetch(url + "/functions/v1/admin-members", { method: "POST",
+        headers: { "Content-Type": "application/json", apikey: "x", Authorization: "Bearer " + data.session.access_token },
+        body: JSON.stringify({ action: "list_payments" }) }).then(r => r.status);
+    }, SUPABASE);
+    assert.equal(member, 403, "a member who is not a helper is refused");
+  });
+
   await t.test("after the owner confirms, he can reply", async () => {
     await kgosi.goto(env.base + "messages.html?member=" + ids.Naledi);
     await kgosi.waitForSelector("#compose:not(.hidden)");

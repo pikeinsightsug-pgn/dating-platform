@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#b32663">
+<link rel="icon" type="image/png" href="../assets/app/favicon-32.png">
+<title>Payments | P.K CONNECT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff8fb;color:#241b23;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45}
+.wrap{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+.brand{font-weight:900;font-size:20px}.brand span{color:#b32663}
+h1{font-size:26px;margin:14px 0 4px}.muted{color:#75666e;font-size:14px}
+.panel{background:#fff;border:1px solid #f3d6e2;border-radius:18px;padding:16px;margin:14px 0;box-shadow:0 8px 20px #8f1e510d}
+label{display:block;font-weight:700;margin:10px 0 4px}input{width:100%;padding:12px;border:1px solid #e7ccd8;border-radius:12px;font:inherit;font-size:16px}
+button{border:0;border-radius:999px;padding:12px 18px;font:inherit;font-weight:800;cursor:pointer;background:#b32663;color:#fff}
+button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:disabled{opacity:.6}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#status{font-weight:700;margin:10px 0}
+.pay{border:2px solid #f6d48a;background:#fffaf0;border-radius:16px;padding:14px;margin:12px 0}
+.pay h3{margin:0 0 6px;font-size:18px}.pay .ref{font-size:20px;font-weight:900;letter-spacing:.5px;word-break:break-all}
+.pay .amount{display:inline-block;padding:3px 10px;border-radius:999px;background:#b32663;color:#fff;font-weight:800;margin-bottom:6px}
+.pay .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.done{border:1px solid #eadfe4;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px;background:#fff}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="brand">P.K <span>CONNECT</span> ❤️</div>
+  <h1>💳 Orange Money payments</h1>
+  <p class="muted">For confirming members' subscription payments. Check every transaction ID on the Orange Money phone before you confirm.</p>
+
+  <form id="signin-form" class="panel">
+    <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+    <p style="margin:14px 0 0"><button type="submit">Sign in</button></p>
+  </form>
+
+  <section id="app" class="hidden">
+    <div class="row"><span id="who" class="muted"></span><span><button id="refresh" class="secondary" type="button">Refresh</button> <button id="signout" class="secondary" type="button">Log out</button></span></div>
+    <h2 id="waiting-title" style="margin:18px 0 0">Waiting to be confirmed</h2>
+    <div id="waiting"></div>
+    <h2 style="margin:22px 0 0;font-size:18px">Recently decided</h2>
+    <div id="decided"></div>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script src="../assets/vendor/supabase-js-2.117.2.js"></script>
+<script src="../assets/member-core.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const say = text => { $("status").textContent = text; };
+  const db = window.FYP && window.FYP.createClient();
+  if (!db) { say("Could not load. Refresh the page."); return; }
+  const base = (window.FYP_SUPABASE_URL || window.FYP.SUPABASE_URL).replace(/\/$/, "");
+  let timer = null;
+
+  async function call(action, extra = {}) {
+    const { data } = await db.auth.getSession();
+    if (!data.session) throw Error("Please sign in again.");
+    const res = await fetch(base + "/functions/v1/admin-members", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: window.FYP.SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + data.session.access_token },
+      body: JSON.stringify({ action, ...extra })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 403) throw Error("This account is not allowed to confirm payments. Ask the owner to add your email.");
+    if (!res.ok) throw Error(body.error || "Something went wrong. Try again.");
+    return body;
+  }
+  const plan = p => p.plan === "weekly" ? "P10 · 7 days" : "P30 · 30 days";
+  const when = v => new Date(v).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
+
+  async function load() {
+    clearTimeout(timer);
+    const data = await call("list_payments");
+    const payments = data.payments || [];
+    const waiting = payments.filter(p => p.status === "pending");
+    $("waiting-title").textContent = "Waiting to be confirmed (" + waiting.length + ")";
+    $("waiting").replaceChildren(...(waiting.length ? waiting.map(p => {
+      const card = el("article", null, "pay");
+      card.append(el("span", plan(p), "amount"));
+      card.append(el("h3", (p.member && p.member.first_name) || "Member"));
+      card.append(el("div", "Transaction ID", "muted"), el("div", p.reference, "ref"));
+      card.append(el("div", "Paid from " + p.payer_phone + " · " + when(p.created_at), "muted"));
+      const actions = el("div", null, "actions");
+      const ok = el("button", "✅ Confirm"); ok.type = "button";
+      ok.onclick = () => decide(p, "confirm_payment", ok);
+      const no = el("button", "Not found", "secondary"); no.type = "button";
+      no.onclick = () => decide(p, "reject_payment", no);
+      actions.append(ok, no); card.append(actions);
+      return card;
+    }) : [el("p", "Nothing waiting right now. 👍", "muted")]));
+    $("decided").replaceChildren(...payments.filter(p => p.status !== "pending").slice(0, 15).map(p =>
+      el("div", (p.status === "confirmed" ? "✅ " : "❌ ") + ((p.member && p.member.first_name) || "Member") + " · " + plan(p) + " · " + p.reference + (p.decided_at ? " · " + when(p.decided_at) : ""), "done")));
+    // Checks again every minute while the page is open.
+    timer = setTimeout(() => { if (!document.hidden) load().catch(() => {}); }, 60000);
+  }
+
+  async function decide(p, action, button) {
+    const name = (p.member && p.member.first_name) || "this member";
+    let note = "";
+    if (action === "confirm_payment") {
+      if (!confirm("Confirm " + plan(p) + " for " + name + "?\n\nOnly confirm if transaction " + p.reference + " is on the Orange Money phone.")) return;
+    } else {
+      note = prompt("Mark as not found? The member will see this note:", "Transaction not found on the Orange Money phone");
+      if (note === null) return;
+    }
+    button.disabled = true;
+    try {
+      await call(action, { payment_id: p.id, note });
+      say(action === "confirm_payment" ? "✅ Confirmed. " + name + " can send messages now." : "Marked as not found.");
+      await load();
+    } catch (e) { say(e.message); button.disabled = false; }
+  }
+
+  async function start(session) {
+    $("signin-form").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    $("who").textContent = "Signed in as " + session.user.email;
+    say("Loading payments…");
+    try { await load(); say(""); }
+    catch (e) { say(e.message); }
+  }
+
+  $("signin-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    say("Signing in…");
+    const { data, error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+    if (error) { say("Wrong email or password."); return; }
+    $("password").value = "";
+    await start(data.session);
+  });
+  $("refresh").onclick = () => load().then(() => say("")).catch(e => say(e.message));
+  $("signout").onclick = async () => { clearTimeout(timer); await db.auth.signOut(); location.reload(); };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").classList.contains("hidden")) load().catch(() => {}); });
+  db.auth.getSession().then(({ data }) => { if (data.session) start(data.session); });
+})();
+</script>
+</body>
+</html>
