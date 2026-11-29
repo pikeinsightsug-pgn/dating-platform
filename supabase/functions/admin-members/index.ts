@@ -5,7 +5,7 @@ import { growthStats, nudgeStats } from "../_shared/growth-stats.js";
 
 // Bump when this function changes; the owner console compares it with the version it expects,
 // so the owner can see whether the deployed function is current without opening Supabase.
-const FUNCTION_VERSION = "2026-11-29a";
+const FUNCTION_VERSION = "2026-11-30a";
 
 // Lists are read in pages so the console keeps showing everyone as the community grows
 // (a single request returns at most 1000 rows). `page` builds the query for one range.
@@ -52,9 +52,10 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
-  if (authError || !user || !user.email || user.email.toLowerCase() !== adminEmail || !user.email_confirmed_at) {
+  if (authError || !user || !user.email || !user.email_confirmed_at) {
     return json({ error: "Not authorized for owner actions." }, 403);
   }
+  const isOwner = user.email.toLowerCase() === adminEmail;
 
   let body: {
     action?: string; member_id?: string; user_id?: string; identity_verified?: boolean;
@@ -67,6 +68,20 @@ Deno.serve(async (req: Request) => {
   const db = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  // Payment helpers (for example the person who holds the Orange Money phone) may only list,
+  // confirm and reject payments. The owner names them with one SQL line, see
+  // supabase/member_subscriptions.sql. Everything else stays owner-only.
+  const PAYMENT_ACTIONS = ["list_payments", "confirm_payment", "reject_payment"];
+  if (!isOwner) {
+    let helper = false;
+    if (PAYMENT_ACTIONS.includes(String(body.action))) {
+      const { data: setting } = await db.from("pk_settings").select("value").eq("key", "payment_helpers").maybeSingle();
+      const helpers = Array.isArray(setting?.value) ? setting.value.map((e: unknown) => String(e).trim().toLowerCase()) : [];
+      helper = helpers.includes(user.email.toLowerCase());
+    }
+    if (!helper) return json({ error: "Not authorized for owner actions." }, 403);
+  }
 
   // Short-lived preview links for many photos, signed a few hundred per request. Paths that
   // cannot be signed are simply left out.
@@ -351,7 +366,10 @@ Deno.serve(async (req: Request) => {
       .select("id, plan, amount_pula, reference, payer_phone, status, owner_note, created_at, decided_at, member:member_id(id, first_name, age, gender, location, city, paid_until)")
       .order("created_at", { ascending: false }).limit(200);
     if (error) return json({ error: "Payments are not switched on yet. Apply supabase/member_subscriptions.sql first.", detail: error.message }, 500);
-    return json({ payments: data || [] });
+    // Helpers see only what they need to match a payment: first name, plan, ID, phone, time.
+    const payments = isOwner ? (data || []) : (data || []).map(p => ({ ...p,
+      member: p.member ? { first_name: (p.member as { first_name?: string }).first_name } : null }));
+    return json({ function_version: FUNCTION_VERSION, role: isOwner ? "owner" : "payment_helper", payments });
   }
 
   if (body.action === "confirm_payment" || body.action === "reject_payment") {
