@@ -41,8 +41,13 @@ select set_config('t.kgosi', pg_temp.sub(1)::text, false), set_config('t.naledi'
 select t_assert((select pays_for_messages and free_until is null from members where id = pg_temp.sub(1)), 'SUBSCRIPTIONS: a new man in Botswana pays from the start (no free days)');
 
 begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000001', true); set local role authenticated;
-select t_denied('select send_member_message(''' || current_setting('t.naledi') || '''::uuid, ''Hello Naledi'')', 'SUBSCRIPTIONS: a man who must pay cannot send a message');
-select t_assert((select must_pay and pays_for_messages and pending_payments = 0 from my_subscription()), 'SUBSCRIPTIONS: the member can see that he needs a subscription');
+select t_assert((select not must_pay and free_messages_left = 3 from my_subscription()), 'SUBSCRIPTIONS: a new man in Botswana starts with 3 free messages');
+select t_assert((select count(*) = 1 from send_member_message(current_setting('t.naledi')::uuid, 'Hello Naledi')), 'SUBSCRIPTIONS: free message 1 is sent');
+select t_assert((select count(*) = 1 from send_member_message(current_setting('t.naledi')::uuid, 'How is your week going?')), 'SUBSCRIPTIONS: free message 2 is sent');
+select t_assert((select free_messages_left = 1 and not must_pay from my_subscription()), 'SUBSCRIPTIONS: he can see how many free messages are left');
+select t_assert((select count(*) = 1 from send_member_message(current_setting('t.naledi')::uuid, 'Would love to chat more')), 'SUBSCRIPTIONS: free message 3 is sent');
+select t_denied('select send_member_message(''' || current_setting('t.naledi') || '''::uuid, ''Hello again'')', 'SUBSCRIPTIONS: after 3 free messages he must subscribe to send more');
+select t_assert((select must_pay and pays_for_messages and pending_payments = 0 and free_messages_left = 0 from my_subscription()), 'SUBSCRIPTIONS: the member can see that he needs a subscription');
 select t_denied('update members set paid_until = now() + interval ''1 year'' where user_id = auth.uid()', 'SUBSCRIPTIONS: a member cannot give himself paid time');
 select t_denied('update members set free_until = now() + interval ''1 year'' where user_id = auth.uid()', 'SUBSCRIPTIONS: a member cannot give himself free time');
 select t_denied('update members set pays_for_messages = false where user_id = auth.uid()', 'SUBSCRIPTIONS: a member cannot switch off paying');
@@ -62,6 +67,9 @@ select t_assert((select not must_pay and not pays_for_messages from my_subscript
 commit;
 begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000003', true); set local role authenticated;
 select t_assert((select count(*) = 1 from send_member_message(current_setting('t.naledi')::uuid, 'Hello from Lusaka')), 'SUBSCRIPTIONS: a man outside the payment countries sends free');
+select t_assert((select count(*) = 1 from send_member_message(current_setting('t.naledi')::uuid, 'Lusaka is lovely this time of year')), 'SUBSCRIPTIONS: ... as many messages as he likes');
+select t_assert((select count(*) = 1 from send_member_message(current_setting('t.naledi')::uuid, 'Have you ever visited Zambia?')), 'SUBSCRIPTIONS: ... still free outside Botswana');
+select t_assert((select free_messages_left = 0 from my_subscription()), 'SUBSCRIPTIONS: messages sent from elsewhere use up the 3 free ones too');
 update members set location = 'Botswana' where user_id = auth.uid();
 select t_denied('select send_member_message(''' || current_setting('t.naledi') || '''::uuid, ''Hi again'')', 'SUBSCRIPTIONS: a man who moves his profile to Botswana starts paying');
 commit;
