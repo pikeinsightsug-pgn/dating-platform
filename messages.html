@@ -38,6 +38,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
 .bubble{max-width:78%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
 .mine{align-self:flex-end;background:#b32663;color:#fff;border-bottom-right-radius:5px}.theirs{align-self:flex-start;background:#f7eef2;border-bottom-left-radius:5px}
 .time{display:block;font-size:11px;opacity:.75;margin-top:4px}
+.free-note{margin:0;padding:8px 12px;border-top:1px solid #f6e9ef;background:#f2fbf5;color:#14532d;font-size:14px;font-weight:700}.free-note a{color:#14532d}
 .paywall{margin:0;padding:14px;border-top:1px solid #f6e9ef;background:linear-gradient(135deg,#fff7fb,#fde9f1)}
 .paywall strong{display:block;font-size:16px;color:#a0124b;margin-bottom:4px}.paywall p{margin:0 0 10px;font-size:14px;color:#4a3640}
 .paywall .plans{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.paywall .plans span{padding:6px 11px;border-radius:999px;background:#fff;border:1px solid #f1c3d6;font-weight:700;font-size:14px}
@@ -81,6 +82,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
       <div id="thread" class="messages" aria-live="polite"></div>
       <p class="safety">🛡️ <strong>Never send money, airtime or gifts to anyone you meet here.</strong> P.K Connect will never ask you for money in chat. Phone numbers and WhatsApp can be shared once you have liked each other and each sent 10 messages. Report anyone who asks for money.</p>
       <div id="quick-replies" class="quick-replies hidden" aria-label="Quick replies"></div>
+      <p id="free-note" class="free-note hidden" role="status"></p>
       <div id="paywall" class="paywall hidden" role="note">
         <strong>💌 Subscribe to send messages</strong>
         <p>You can read every message for free. To reply and start chats, choose a plan and pay with Orange Money.</p>
@@ -119,20 +121,36 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
   let pollTimer = null;
   let photoUrls = new Map();
   let officialIds = new Set(); // the official P.K Connect account(s), shown with a ✅ badge
-  // Men who joined after the first 100 founding members (where payments are taken) need a
-  // subscription to send; reading stays free. The database enforces it (member_subscriptions.sql).
+  // Men in Botswana need a subscription to send (after their first free messages); reading
+  // stays free. The database enforces it (supabase/member_subscriptions.sql).
   let mustPay = false;
+  let freeLeft = 0; // free messages left before a subscription is needed (0 when not relevant)
   const paywall = document.getElementById("paywall");
+  const freeNote = document.getElementById("free-note");
+  function showFreeNote() {
+    const on = Boolean(active) && !mustPay && freeLeft > 0;
+    freeNote.classList.toggle("hidden", !on);
+    if (on) {
+      freeNote.textContent = "🎁 " + freeLeft + " free message" + (freeLeft === 1 ? "" : "s") + " left. Then subscribe from P10 a week. ";
+      const link = document.createElement("a"); link.href = "upgrade.html"; link.textContent = "See plans";
+      freeNote.append(link);
+    }
+  }
   function showPaywall(on) {
     mustPay = on;
     paywall.classList.toggle("hidden", !on || !active);
     if (active) compose.classList.toggle("hidden", on);
     if (on) renderQuickReplies(false);
+    showFreeNote();
   }
   async function loadSubscription() {
     // Before supabase/member_subscriptions.sql is applied this function does not exist: nobody pays.
     const { data, error } = await db.rpc("my_subscription");
-    if (!error && data && data[0]) mustPay = Boolean(data[0].must_pay);
+    if (error || !data || !data[0]) return;
+    const me = data[0], now = Date.now();
+    mustPay = Boolean(me.must_pay);
+    const covered = (me.paid_until && new Date(me.paid_until).getTime() > now) || (me.free_until && new Date(me.free_until).getTime() > now);
+    freeLeft = me.pays_for_messages && !covered ? Number(me.free_messages_left) || 0 : 0;
   }
 
   function avatar(entry) {
@@ -277,6 +295,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     reportForm.classList.add("hidden"); reportForm.reset();
     compose.classList.toggle("hidden", mustPay);
     paywall.classList.toggle("hidden", !mustPay);
+    showFreeNote();
     renderList();
     try { await refreshThread(true); await refreshList(); say(""); }
     catch (error) { say(failure(error)); }
@@ -292,6 +311,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
       if (error && error.code === "PK402") { showPaywall(true); say(failure(error)); return; }
       if (error) throw error;
       body.value = "";
+      if (freeLeft > 0) { await loadSubscription(); showPaywall(mustPay); }
       await refreshThread(true); await refreshList(); say("");
     } catch (error) { say(failure(error)); }
     finally { button.disabled = false; button.textContent = "Send"; }
@@ -305,7 +325,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     const { error } = await db.rpc("block_member", { p_member_id: active.id });
     if (error) { say(failure(error)); return; }
     active = null; layout.classList.remove("thread-open");
-    thread.replaceChildren(); compose.classList.add("hidden"); paywall.classList.add("hidden"); renderQuickReplies(false); document.getElementById("block").classList.add("hidden");
+    thread.replaceChildren(); compose.classList.add("hidden"); paywall.classList.add("hidden"); freeNote.classList.add("hidden"); renderQuickReplies(false); document.getElementById("block").classList.add("hidden");
     document.getElementById("report").classList.add("hidden"); reportForm.classList.add("hidden");
     document.getElementById("thread-name").textContent = "Choose a conversation";
     await refreshList(); say("Member blocked.");

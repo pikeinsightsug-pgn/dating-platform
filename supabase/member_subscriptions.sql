@@ -8,6 +8,7 @@
 --   * Payment is only possible where the owner has a payment method: Botswana for now.
 --     Men elsewhere message free until their country is added (see the end of this file).
 --   * Members who joined before this file was first applied get 7 days free.
+--   * Every man who pays can send his first 3 messages free (pk_settings 'free_messages').
 --
 -- How a payment works: the member sends money with Orange Money to the number on the
 -- website's Upgrade page, then types the Orange Money transaction ID there. The owner checks
@@ -133,6 +134,20 @@ begin
 end;
 $founding_men_pay$;
 
+-- Every man who pays can first send a few messages free (3 unless the owner changes
+-- pk_settings 'free_messages'), so he can see that women reply before he subscribes.
+-- Every message he has ever sent counts, so the allowance is used once.
+insert into public.pk_settings (key, value) values ('free_messages', '3'::jsonb)
+  on conflict (key) do nothing;
+create or replace function public.pk_free_messages_left(p_member_id uuid)
+returns integer language sql stable security definer set search_path = ''
+as $$
+  select greatest(0,
+    coalesce((select (s.value #>> '{}')::integer from public.pk_settings s where s.key = 'free_messages'), 3)
+    - (select count(*)::integer from public.member_messages mm where mm.sender_member_id = p_member_id))
+$$;
+revoke all on function public.pk_free_messages_left(uuid) from public, anon, authenticated;
+
 -- True when this member must have a subscription to send a message right now.
 create or replace function public.pk_must_pay(p_member_id uuid)
 returns boolean language sql stable security definer set search_path = ''
@@ -142,6 +157,7 @@ as $$
        and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
        and coalesce(m.paid_until, '-infinity') <= now()
        and coalesce(m.free_until, '-infinity') <= now()
+       and public.pk_free_messages_left(m.id) = 0
     from public.members m where m.id = p_member_id), false)
 $$;
 revoke all on function public.pk_must_pay(uuid) from public, anon, authenticated;
@@ -231,13 +247,15 @@ grant execute on function public.submit_member_payment(text, text, text) to auth
 drop function if exists public.my_subscription();
 create or replace function public.my_subscription()
 returns table (must_pay boolean, pays_for_messages boolean,
-               paid_until timestamptz, free_until timestamptz, pending_payments integer)
+               paid_until timestamptz, free_until timestamptz, pending_payments integer,
+               free_messages_left integer)
 language sql stable security definer set search_path = ''
 as $$
   select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
            and not coalesce(m.is_test_account, false),
          m.paid_until, m.free_until,
-         (select count(*)::integer from public.member_payments p where p.member_id = m.id and p.status = 'pending')
+         (select count(*)::integer from public.member_payments p where p.member_id = m.id and p.status = 'pending'),
+         public.pk_free_messages_left(m.id)
   from public.members m where m.id = public.current_member_id()
 $$;
 revoke all on function public.my_subscription() from public, anon;

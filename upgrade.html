@@ -153,6 +153,9 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     } else if (free) {
       say("🎁 Messaging is free for you until " + day(me.free_until) + ". After that, choose a plan below to keep chatting.", "ok");
       $("buy").classList.remove("hidden");
+    } else if (me.free_messages_left > 0) {
+      say("🎁 You can send " + me.free_messages_left + " more free message" + (me.free_messages_left === 1 ? "" : "s") + " to try P.K CONNECT. After that, choose a plan below to keep chatting.", "ok");
+      $("buy").classList.remove("hidden");
     } else {
       say("💌 Choose a plan to reply to messages and start new chats.", "need");
       $("buy").classList.remove("hidden");

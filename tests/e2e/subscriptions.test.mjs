@@ -25,14 +25,26 @@ test("men in Botswana subscribe to send messages", async (t) => {
   assert.ok(naledi);
 
   const kgosi = await env.newPage({ mobile: true });
-  await t.test("he can read her message, but sees a friendly subscribe panel instead of the reply box", async () => {
+  await t.test("a new man sends 3 free messages, then sees a friendly subscribe panel instead of the reply box", async () => {
     await env.login(kgosi, "kgosi@test.invalid");
     await kgosi.waitForURL(/discover\.html$/);
     await kgosi.goto(env.base + "messages.html?member=" + ids.Naledi);
     await kgosi.waitForFunction(() => /Hello Kgosi/.test(document.getElementById("thread").textContent));
+    await kgosi.waitForSelector("#compose:not(.hidden)");
+    assert.match(await kgosi.textContent("#free-note"), /3 free messages left/);
+    for (const [i, text] of ["Hello Naledi!", "How was your day?", "Would you like to chat more?"].entries()) {
+      await kgosi.fill("#body", text);
+      await kgosi.click("#compose button[type=submit]");
+      await kgosi.waitForFunction(n => document.querySelectorAll(".bubble.mine").length === n, i + 1);
+      if (i === 1) await kgosi.waitForFunction(() => /1 free message left/.test(document.getElementById("free-note").textContent));
+    }
     await kgosi.waitForSelector("#paywall:not(.hidden)");
-    assert.equal(await kgosi.isVisible("#compose"), false, "no reply box");
+    assert.equal(await kgosi.isVisible("#compose"), false, "no reply box after the free messages");
+    assert.equal(await kgosi.isVisible("#free-note"), false);
     assert.match(await kgosi.textContent("#paywall"), /P10 · 7 days.*P30 · 30 days/s);
+    // Reopening the chat later shows the same.
+    await kgosi.reload();
+    await kgosi.waitForSelector("#paywall:not(.hidden)");
   });
 
   await t.test("the Subscribe page shows the plans and the Orange Money number, and takes his transaction ID", async () => {
