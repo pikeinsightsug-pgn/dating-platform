@@ -46,6 +46,29 @@
       "Registration is free: " + link;
   }
 
+  // Referral rewards (supabase/referral_rewards.sql). If that file is not applied yet the
+  // card simply shows no reward line.
+  async function showRewards(db, $) {
+    try {
+      const { data, error } = await db.rpc("my_referral_rewards");
+      const r = Array.isArray(data) ? data[0] : data;
+      if (error || !r) return;
+      const days = n => n + (n === 1 ? " day" : " days");
+      const rewardDays = Number(r.reward_days) || 0, welcomeDays = Number(r.welcome_days) || 0;
+      const line = $("invite-reward");
+      line.textContent = r.earns_free_days
+        ? "🎁 Get " + days(rewardDays) + " of free messaging for every friend who subscribes. They get " + days(welcomeDays) + " extra too."
+        : "🎁 Friends who join with your link get " + days(welcomeDays) + " extra when they subscribe.";
+      line.classList.remove("hidden");
+      const subscribed = Number(r.friends_subscribed) || 0, earned = Number(r.days_earned) || 0;
+      if (subscribed) {
+        let text = $("invite-count").textContent + " · " + subscribed + " subscribed";
+        if (earned) text += " · " + days(earned) + " free earned";
+        $("invite-count").textContent = text;
+      }
+    } catch (error) { /* no reward line */ }
+  }
+
   async function render(db) {
     const card = document.getElementById("invite-card");
     if (!card || !db) return;
@@ -61,6 +84,7 @@
       $("invite-facebook").href = "https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(link);
       const joined = Number(row.friends_joined) || 0;
       $("invite-count").textContent = joined ? "🎉 " + joined + (joined === 1 ? " friend joined" : " friends joined") : "";
+      showRewards(db, $);
       $("invite-copy").onclick = async () => {
         try { await navigator.clipboard.writeText(link); }
         catch (e) { $("invite-link").select(); try { document.execCommand("copy"); } catch (e2) { /* ignore */ } }
