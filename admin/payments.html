@@ -73,7 +73,7 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
     if (!res.ok) throw Error(body.error || "Something went wrong. Try again.");
     return body;
   }
-  const plan = p => p.plan === "weekly" ? "P10 · 7 days" : "P30 · 30 days";
+  const plan = p => ({ weekly: "P10 · 7 days", monthly: "P30 · 30 days", premium: "👑 Premium · P20 · 30 days" })[p.plan] || p.plan;
   const when = v => new Date(v).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
 
@@ -115,7 +115,7 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
     button.disabled = true;
     try {
       await call(action, { payment_id: p.id, note });
-      say(action === "confirm_payment" ? "✅ Confirmed. " + name + " can send messages now." : "Marked as not found.");
+      say(action === "confirm_payment" ? "✅ Confirmed. " + name + (p.plan === "premium" ? " has 👑 Premium now." : " can send messages now.") : "Marked as not found.");
       await load();
     } catch (e) { say(e.message); button.disabled = false; }
   }

@@ -468,7 +468,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     const waiting = payments.filter(p => p.status === "pending");
     $("payments-title").textContent = "💳 Orange Money payments" + (waiting.length ? " (" + waiting.length + " to confirm)" : "");
     if (!payments.length) { root.textContent = "No payments reported yet."; return; }
-    const plan = p => p.plan === "weekly" ? "Weekly · P10 · 7 days" : "Monthly · P30 · 30 days";
+    const plan = p => ({ weekly: "Weekly · P10 · 7 days", monthly: "Monthly · P30 · 30 days", premium: "👑 Premium · P20 · 30 days" })[p.plan] || p.plan;
     [...waiting, ...payments.filter(p => p.status !== "pending").slice(0, 30)].forEach(p => {
       const m = p.member || {};
       const card = el("article", null, "member");
@@ -497,7 +497,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
       } else if (!confirm(question)) return;
       say(action === "confirm_payment" ? "Confirming payment…" : "Rejecting payment…");
       await invoke(action, undefined, { payment_id: payment.id, note });
-      say(action === "confirm_payment" ? "Payment confirmed. The member can send messages now." : "Payment rejected.");
+      say(action === "confirm_payment" ? (payment.plan === "premium" ? "Payment confirmed. The member has 👑 Premium now." : "Payment confirmed. The member can send messages now.") : "Payment rejected.");
       await loadPayments();
     } catch (e) { say(e.message || "Could not update the payment."); }
   }

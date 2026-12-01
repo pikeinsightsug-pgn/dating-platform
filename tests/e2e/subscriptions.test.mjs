@@ -154,7 +154,9 @@ test("men in Botswana subscribe to send messages", async (t) => {
     assert.equal(await page.isVisible("#paywall"), false);
     await page.goto(env.base + "upgrade.html");
     await page.waitForFunction(() => /free for you/.test(document.getElementById("status").textContent));
-    assert.equal(await page.isVisible("#buy"), false, "no payment form for her");
+    assert.equal(await page.isVisible("input[name=plan][value=weekly]"), false, "no messaging plans for her");
+    assert.equal(await page.isVisible("input[name=plan][value=monthly]"), false);
+    assert.equal(await page.isVisible("#premium"), true, "she is offered Premium instead");
   });
 
 });

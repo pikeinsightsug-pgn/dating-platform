@@ -91,6 +91,12 @@ done
 PGOPTIONS="-c client_min_messages=notice" psql -v ON_ERROR_STOP=1 -X -q -d "$DB" -f tests/db/subscription_tests.sql 2>&1 \
   | sed -n 's/^psql:[^ ]* NOTICE:  //p; s/^psql:.*ERROR:  /ERROR: /p'
 [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+for run in 1 2; do
+  PGOPTIONS="-c client_min_messages=warning" psql_q -d "$DB" -f supabase/premium.sql
+done
+PGOPTIONS="-c client_min_messages=notice" psql -v ON_ERROR_STOP=1 -X -q -d "$DB" -f tests/db/premium_tests.sql 2>&1 \
+  | sed -n 's/^psql:[^ ]* NOTICE:  //p; s/^psql:.*ERROR:  /ERROR: /p'
+[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 
 for file in supabase/invites.sql supabase/referral_rewards.sql supabase/referral_rewards.sql; do
   PGOPTIONS="-c client_min_messages=warning" psql_q -d "$DB" -f "$file"
