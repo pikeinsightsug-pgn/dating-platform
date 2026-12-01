@@ -34,6 +34,8 @@ ol.steps{margin:0;padding-left:22px}ol.steps li{margin:0 0 8px}
 label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],input[type=tel]{width:100%;padding:12px;border:1px solid #e7ccd8;border-radius:12px;font:inherit;font-size:16px}
 .hint{display:block;font-size:13px;color:#75666e;margin-top:3px}.error{color:#b00020;font-weight:700;min-height:1px;margin:6px 0 0}
 .submit{width:100%;margin-top:16px;padding:15px}
+.premium{background:linear-gradient(135deg,#fffaf0,#fff1c9);border-color:#f1d27a}.premium h2{color:#7a4a00}
+.perks{margin:0 0 10px;padding-left:20px}.perks li{margin:0 0 6px}.premium-state{margin:0;font-weight:700;color:#7a4a00}
 .history{list-style:none;margin:0;padding:0}.history li{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #f6e9ef;font-size:15px}.history li:last-child{border-bottom:0}
 .badge{font-size:13px;font-weight:800;border-radius:999px;padding:2px 9px}.badge.pending{background:#fff3cd;color:#7a5800}.badge.confirmed{background:#d9f7e4;color:#14532d}.badge.rejected{background:#fde2e2;color:#8a1010}
 .safety{font-size:14px;color:#4a3640;background:#fff;border-left:4px solid #b32663;padding:10px 14px;border-radius:10px}
@@ -50,16 +52,27 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     </nav>
   </header>
   <p id="signed-in" class="signed-in hidden" role="status"></p>
-  <h1>💌 Subscribe to send messages</h1>
-  <p class="lead">Joining, browsing and reading messages are always free. A subscription lets you reply and start chats.</p>
+  <h1>💌 Subscribe</h1>
+  <p class="lead">Joining, browsing and reading messages are always free. Men in Botswana subscribe to send messages, and anyone in Botswana can get 👑 Premium.</p>
   <p id="status" class="state wait" role="status" aria-live="polite">Checking your account…</p>
+
+  <section id="premium" class="panel premium hidden" aria-labelledby="premium-title">
+    <h2 id="premium-title">👑 Premium – P20 for 30 days</h2>
+    <ul class="perks">
+      <li><strong>🚀 Shown first in Discover</strong> – your profile appears at the top, so more people see you.</li>
+      <li><strong>❤️ See who liked you</strong> – names and photos of everyone who liked you, so you can like them back.</li>
+      <li><strong>👑 Premium badge</strong> – a crown on your profile shows you are serious about finding someone.</li>
+    </ul>
+    <p id="premium-state" class="premium-state"></p>
+  </section>
 
   <div id="buy" class="hidden">
     <section class="panel" aria-labelledby="plans-title">
       <h2 id="plans-title">1. Choose your plan</h2>
       <div class="plans" role="radiogroup" aria-label="Plan">
         <label class="plan"><input type="radio" name="plan" value="weekly" form="pay-form"><span>Weekly</span><b>P10</b><small>7 days of messaging</small></label>
-        <label class="plan"><input type="radio" name="plan" value="monthly" form="pay-form" checked><span class="best">Best value</span><span>Monthly</span><b>P30</b><small>30 days · save P10</small></label>
+        <label class="plan"><input type="radio" name="plan" value="monthly" form="pay-form" checked><span class="best">Best value</span><span>Monthly</span><b>P30</b><small>30 days · save P10 · 👑 Premium included</small></label>
+        <label class="plan hidden" id="plan-premium"><input type="radio" name="plan" value="premium" form="pay-form"><span>👑 Premium</span><b>P20</b><small>30 days · seen first · see who liked you</small></label>
       </div>
     </section>
 
@@ -109,11 +122,12 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
   const db = window.FYP && window.FYP.createClient();
   if (!db) { say("Account service could not load. Refresh and try again.", "need"); return; }
   const day = value => new Date(value).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
-  const PLAN = { weekly: "Weekly · P10 · 7 days", monthly: "Monthly · P30 · 30 days" };
+  const PLAN = { weekly: "Weekly · P10 · 7 days", monthly: "Monthly · P30 · 30 days", premium: "👑 Premium · P20 · 30 days" };
+  const PRICE = { weekly: "P10", monthly: "P30", premium: "P20" };
   const STATE = { pending: "Waiting to be confirmed", confirmed: "Confirmed", rejected: "Not found" };
 
   document.querySelectorAll("input[name=plan]").forEach(input => input.addEventListener("change", () => {
-    $("amount-text").textContent = input.value === "weekly" ? "P10" : "P30";
+    $("amount-text").textContent = PRICE[input.value];
   }));
 
   async function loadHistory() {
@@ -142,9 +156,32 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     const now = Date.now();
     const paid = me.paid_until && new Date(me.paid_until).getTime() > now;
     const free = me.free_until && new Date(me.free_until).getTime() > now;
+    // Premium (P20 / 30 days, Botswana): shown to everyone who can buy it.
+    const premiumOn = Boolean(me.premium_available);
+    $("premium").classList.toggle("hidden", !premiumOn);
+    $("plan-premium").classList.toggle("hidden", !premiumOn);
+    if (premiumOn) {
+      const bought = me.premium_until && new Date(me.premium_until).getTime() > now;
+      const starts = me.premium_from && new Date(me.premium_from).getTime() > now ? me.premium_from : null;
+      $("premium-state").textContent = bought ? "✅ You have Premium until " + day(me.premium_until) + "."
+        : paid ? "✅ Premium is included with your messaging subscription."
+        : starts ? "🎁 Until " + day(starts) + " everyone can see who liked them for free. Get Premium to keep it, be shown first and get the 👑 badge."
+        : "Not active yet. Choose Premium below.";
+    }
     if (!me.pays_for_messages) {
-      say("✅ Good news: messaging is free for you. No payment is needed.", "ok");
-      $("buy").classList.add("hidden");
+      // Women (and everyone who messages free) can still buy Premium.
+      ["weekly", "monthly"].forEach(v => document.querySelector("input[name=plan][value=" + v + "]").closest("label").classList.add("hidden"));
+      if (premiumOn) {
+        document.querySelector("input[name=plan][value=premium]").checked = true;
+        $("amount-text").textContent = "P20";
+        say(me.pending_payments > 0
+          ? "⏳ Thank you! We received your payment details and will confirm them soon (usually within a few hours)."
+          : "✅ Messaging is free for you. Want more? Get 👑 Premium below.", me.pending_payments > 0 ? "wait" : "ok");
+        $("buy").classList.remove("hidden");
+      } else {
+        say("✅ Good news: messaging is free for you. No payment is needed.", "ok");
+        $("buy").classList.add("hidden");
+      }
     } else if (paid) {
       say("✅ Your subscription is active until " + day(me.paid_until) + ". You can renew early below – the new days are added on top.", "ok");
       $("buy").classList.remove("hidden");

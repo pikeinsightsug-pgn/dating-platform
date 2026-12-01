@@ -61,6 +61,11 @@ dialog::backdrop{background:#241b2380}.dialog-body{padding:20px 22px 24px}.dialo
 .card:hover{transform:translateY(-4px);box-shadow:0 18px 40px #8f1e5126}
 .frame{position:relative;margin:10px 10px 0;padding:4px;border-radius:20px;background:linear-gradient(135deg,#f3a6c6 0%,#d81b60 45%,#f6c453 100%);box-shadow:0 8px 20px #8f1e5126}
 .frame>.photo,.frame>.no-photo{aspect-ratio:1/1;border-radius:15px;border:3px solid #fff;background:#fde8f0}
+.premium-chip{position:absolute;left:12px;top:12px;margin:0;padding:4px 10px;border-radius:999px;background:linear-gradient(135deg,#f7c948,#e0a106);color:#3d2600;font-size:13px;font-weight:800;box-shadow:0 2px 8px #0003}
+.dialog-premium{display:inline-block;margin:6px 0 0;padding:3px 10px;border-radius:999px;background:linear-gradient(135deg,#f7c948,#e0a106);color:#3d2600;font-size:13px;font-weight:800}
+.mini.locked .blur{width:100%;aspect-ratio:1;border-radius:14px;background:linear-gradient(135deg,#f3c6d8,#d9a3c0,#f6dfe9);filter:blur(2px)}
+.unlock{margin:10px 0 0;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#fff6db,#fde9b8);border:1px solid #f1d27a}
+.unlock a{display:inline-block;margin-top:8px}
 .frame .on-photo{position:absolute;left:16px;bottom:16px;margin:0;background:#ffffffeb;color:#1d6b3a;box-shadow:0 2px 8px #0002}
 .card .body{padding:14px 18px 18px}.card .body h2{font-size:21px}
 /* Profile view */
@@ -175,6 +180,7 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
   <div id="dialog-thumbs" class="thumbs hidden" aria-label="More photos"></div>
   <div class="dialog-body">
     <h2 id="dialog-name"></h2>
+    <p id="dialog-premium" class="dialog-premium hidden">👑 Premium member</p>
     <p id="dialog-details" class="details"></p>
     <div id="dialog-text"></div>
     <div class="dialog-actions main">
@@ -243,6 +249,7 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     const frame = document.createElement("div"); frame.className = "frame";
     frame.append(photoNode(profile, url));
     if (profile.activity) addText(frame, "p", "🟢 " + profile.activity, "active on-photo");
+    if (premiumIds.has(profile.id)) addText(frame, "p", "👑 Premium", "premium-chip");
     open.append(frame);
     const body = document.createElement("div"); body.className = "body";
     addText(body, "h2", profile.first_name + ", " + profile.age);
@@ -263,6 +270,7 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     showGalleryPhoto(0);
     loadMorePhotos(current);
     document.getElementById("dialog-name").textContent = current.first_name + ", " + current.age;
+    document.getElementById("dialog-premium").classList.toggle("hidden", !premiumIds.has(current.id));
     document.getElementById("dialog-details").textContent = "📍 " + detailsLine(current);
     const text = document.getElementById("dialog-text"); text.replaceChildren();
     const chips = document.createElement("ul"); chips.className = "chips";
@@ -298,6 +306,13 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
   const likedByMe = new Set();
   const registered = new Map(); // profiles shown in the likes boxes, so they open like any card
   function register(profile, url) { if (!shown.has(profile.id)) shown.set(profile.id, { profile, url }); registered.set(profile.id, true); }
+  // Premium members (supabase/premium.sql) get a crown on their card and profile.
+  const premiumIds = new Set();
+  async function premiumFor(rows) {
+    if (!rows.length) return;
+    const { data, error } = await db.rpc("premium_badges", { p_member_ids: rows.map(r => r.id) });
+    if (!error) (data || []).forEach(r => premiumIds.add(r.id));
+  }
   async function likeStatusFor(rows) {
     if (!likesReady || !rows.length) return;
     const { data, error } = await db.rpc("like_status", { p_member_ids: rows.map(r => r.id) });
@@ -392,11 +407,28 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     } else banner.classList.add("hidden");
     const box = document.getElementById("liked-you"); box.replaceChildren();
     addText(box, "h2", "❤️ They like you").id = "liked-you-title";
-    if (likedRows.length) {
+    // Without Premium (Botswana, from the Premium start date) the database sends the likes
+    // without names or photos: show blurred cards and how to unlock them.
+    const hidden = likedRows.filter(r => !r.id), visible = likedRows.filter(r => r.id);
+    if (visible.length) {
       addText(box, "p", "Like them back to make a match, and you'll both be invited to chat.", "muted");
       const row = document.createElement("div"); row.className = "mini-row";
-      likedRows.forEach(r => row.append(miniCard(r, urls.get(r.profile_photo_path) || null, ["Likes you ❤️"], "❤️ Like back")));
+      visible.forEach(r => row.append(miniCard(r, urls.get(r.profile_photo_path) || null, ["Likes you ❤️"], "❤️ Like back")));
       box.append(row);
+    }
+    if (hidden.length) {
+      const row = document.createElement("div"); row.className = "mini-row";
+      hidden.slice(0, 6).forEach(() => {
+        const card = document.createElement("article"); card.className = "mini locked";
+        const blur = document.createElement("div"); blur.className = "blur"; blur.setAttribute("aria-hidden", "true");
+        card.append(blur); addText(card, "h3", "❤️ Someone"); row.append(card);
+      });
+      box.append(row);
+      const unlock = document.createElement("div"); unlock.className = "unlock";
+      addText(unlock, "strong", "👑 " + hidden.length + (hidden.length === 1 ? " person likes" : " people like") + " you. See who with Premium.");
+      addText(unlock, "p", "Premium: see who likes you, be shown first in Discover and get a 👑 badge – P20 for 30 days.", "muted");
+      const link = document.createElement("a"); link.className = "btn"; link.href = "upgrade.html#premium"; link.textContent = "👑 Unlock with Premium";
+      unlock.append(link); box.append(unlock);
     }
     if (matchRows.length) {
       addText(box, "p", "💞 Your matches: say hello!", "muted");
@@ -670,7 +702,7 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
       if (!legacyMode) filters.classList.remove("hidden");
       const [urls, professions, activity] = await Promise.all([
         window.FYP.signedPhotoUrls(db, rows.map(row => row.profile_photo_path)), professionsFor(rows), activityFor(rows),
-        likeStatusFor(rows)]);
+        likeStatusFor(rows), premiumFor(rows)]);
       rows.forEach(row => showCard({ ...row, profession: professions.get(row.id) || row.profession || null,
         activity: activity.get(row.id) || null }, urls.get(row.profile_photo_path) || null));
       total = rows.length ? Number(rows[0].total_count) || rows.length : (reset ? 0 : total);

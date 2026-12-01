@@ -9,6 +9,9 @@
 --     Men elsewhere message free until their country is added (see the end of this file).
 --   * Members who joined before this file was first applied get 7 days free.
 --   * Every man who pays can send his first 3 messages free (pk_settings 'free_messages').
+--   * Premium (P20 for 30 days) for members in the payment countries: shown first in Discover,
+--     see who liked you, and a crown badge (the rest is in supabase/premium.sql). Men with an
+--     active messaging subscription have Premium included.
 --
 -- How a payment works: the member sends money with Orange Money to the number on the
 -- website's Upgrade page, then types the Orange Money transaction ID there. The owner checks
@@ -57,7 +60,8 @@ alter table public.members add column if not exists founding_member boolean not 
 alter table public.members add column if not exists pays_for_messages boolean not null default false;
 alter table public.members add column if not exists paid_until timestamptz;
 alter table public.members add column if not exists free_until timestamptz;
-revoke update (founding_member, pays_for_messages, paid_until, free_until) on public.members from public, anon, authenticated;
+alter table public.members add column if not exists premium_until timestamptz;
+revoke update (founding_member, pays_for_messages, paid_until, free_until, premium_until) on public.members from public, anon, authenticated;
 
 -- Countries where men from member 101 pay. ["*"] means everywhere.
 create or replace function public.pk_payment_country(p_location text)
@@ -182,8 +186,8 @@ create trigger require_message_subscription before insert on public.member_messa
 create table if not exists public.member_payments (
   id uuid primary key default gen_random_uuid(),
   member_id uuid not null references public.members(id) on delete cascade,
-  plan text not null check (plan in ('weekly', 'monthly')),
-  amount_pula integer not null check (amount_pula in (10, 30)),
+  plan text not null check (plan in ('weekly', 'monthly', 'premium')),
+  amount_pula integer not null check (amount_pula in (10, 30, 20)),
   reference text not null check (length(reference) between 4 and 40),
   payer_phone text not null check (payer_phone ~ '^\+?[0-9]{7,15}$'),
   status text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected')),
@@ -191,6 +195,11 @@ create table if not exists public.member_payments (
   created_at timestamptz not null default now(),
   decided_at timestamptz
 );
+-- Tables made by an earlier version of this file accept the Premium plan too.
+alter table public.member_payments drop constraint if exists member_payments_plan_check;
+alter table public.member_payments add constraint member_payments_plan_check check (plan in ('weekly', 'monthly', 'premium'));
+alter table public.member_payments drop constraint if exists member_payments_amount_pula_check;
+alter table public.member_payments add constraint member_payments_amount_pula_check check (amount_pula in (10, 30, 20));
 create unique index if not exists member_payments_reference_key on public.member_payments (upper(reference));
 create index if not exists member_payments_member_idx on public.member_payments (member_id, created_at desc);
 alter table public.member_payments enable row level security;
@@ -219,8 +228,8 @@ begin
   if me is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  if p_plan not in ('weekly', 'monthly') then
-    raise exception 'Choose the weekly (P10) or monthly (P30) plan.' using errcode = '22023';
+  if p_plan not in ('weekly', 'monthly', 'premium') then
+    raise exception 'Choose the weekly (P10), monthly (P30) or Premium (P20) plan.' using errcode = '22023';
   end if;
   if ref !~ '^[A-Z0-9.\-]{4,40}$' then
     raise exception 'Enter the transaction ID from your Orange Money confirmation SMS.' using errcode = '22023';
@@ -235,7 +244,7 @@ begin
     raise exception 'This transaction ID has already been submitted.' using errcode = '23505';
   end if;
   insert into public.member_payments (member_id, plan, amount_pula, reference, payer_phone)
-  values (me, p_plan, case p_plan when 'weekly' then 10 else 30 end, ref, phone)
+  values (me, p_plan, case p_plan when 'weekly' then 10 when 'premium' then 20 else 30 end, ref, phone)
   returning id into new_id;
   return new_id;
 end;
@@ -243,19 +252,53 @@ $$;
 revoke all on function public.submit_member_payment(text, text, text) from public, anon;
 grant execute on function public.submit_member_payment(text, text, text) to authenticated;
 
+-- Premium starts when men in Botswana start paying (the end of the 7 free days), unless the
+-- owner sets pk_settings 'premium_from'. Before that, nobody is asked for Premium.
+insert into public.pk_settings (key, value)
+select 'premium_from', to_jsonb((s.value #>> '{}')::timestamptz + interval '7 days')
+from public.pk_settings s where s.key = 'payments_started_at'
+on conflict (key) do nothing;
+
+-- Premium: bought (premium_until) or included with an active messaging subscription.
+create or replace function public.pk_is_premium(p_member_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select coalesce((select coalesce(m.premium_until, '-infinity') > now() or coalesce(m.paid_until, '-infinity') > now()
+                   from public.members m where m.id = p_member_id), false)
+$$;
+revoke all on function public.pk_is_premium(uuid) from public, anon, authenticated;
+
+-- True when Premium-only extras are locked for this member: Premium has started, the member
+-- lives where Premium can be bought, and has not got it. Everyone else keeps them free.
+create or replace function public.pk_premium_locked(p_member_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select coalesce((
+    select now() >= coalesce((select (s.value #>> '{}')::timestamptz from public.pk_settings s where s.key = 'premium_from'), 'infinity')
+       and public.pk_payment_country(m.location)
+       and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
+       and not public.pk_is_premium(m.id)
+    from public.members m where m.id = p_member_id), false)
+$$;
+revoke all on function public.pk_premium_locked(uuid) from public, anon, authenticated;
+
 -- What the signed-in member needs to know: whether they must pay, until when they can send.
 drop function if exists public.my_subscription();
 create or replace function public.my_subscription()
 returns table (must_pay boolean, pays_for_messages boolean,
                paid_until timestamptz, free_until timestamptz, pending_payments integer,
-               free_messages_left integer)
+               free_messages_left integer, is_premium boolean, premium_until timestamptz,
+               premium_available boolean, premium_from timestamptz)
 language sql stable security definer set search_path = ''
 as $$
   select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
            and not coalesce(m.is_test_account, false),
          m.paid_until, m.free_until,
          (select count(*)::integer from public.member_payments p where p.member_id = m.id and p.status = 'pending'),
-         public.pk_free_messages_left(m.id)
+         public.pk_free_messages_left(m.id),
+         public.pk_is_premium(m.id), m.premium_until,
+         public.pk_payment_country(m.location) and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false),
+         (select (s.value #>> '{}')::timestamptz from public.pk_settings s where s.key = 'premium_from')
   from public.members m where m.id = public.current_member_id()
 $$;
 revoke all on function public.my_subscription() from public, anon;
@@ -277,6 +320,14 @@ begin
     raise exception 'This payment was already %.', pay.status using errcode = '22023';
   end if;
   update public.member_payments p set status = 'confirmed', decided_at = now() where p.id = pay.id;
+  if pay.plan = 'premium' then
+    return query
+    update public.members m
+       set premium_until = greatest(now(), coalesce(m.premium_until, now())) + interval '30 days'
+     where m.id = pay.member_id
+    returning m.id, m.premium_until;
+    return;
+  end if;
   return query
   update public.members m
      set paid_until = greatest(now(), coalesce(m.paid_until, now()))
