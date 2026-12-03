@@ -527,6 +527,13 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     const chats = (data || []).filter(c => !official.has(c.other_member_id));
     if (chats.length) return;
     const words = helloWords(profile);
+    // Men who pay for messaging and have not used their free messages are told so.
+    try {
+      const sub = await db.rpc("my_subscription");
+      const mine = sub && !sub.error && Array.isArray(sub.data) ? sub.data[0] : null;
+      const left = mine && mine.pays_for_messages ? Number(mine.free_messages_left) || 0 : 0;
+      if (left > 0) words.text += " 🎁 Your first " + left + (left === 1 ? " message is" : " messages are") + " free.";
+    } catch (e) { /* not set up yet: the reminder still shows */ }
     document.getElementById("hello-title").textContent = words.title;
     document.getElementById("hello-text").textContent = words.text;
     const box = document.getElementById("hello-nudge"); box.classList.remove("hidden");
