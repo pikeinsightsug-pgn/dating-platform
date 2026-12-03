@@ -47,6 +47,21 @@ test("men in Botswana subscribe to send messages", async (t) => {
     await kgosi.waitForSelector("#paywall:not(.hidden)");
   });
 
+  await t.test("after his free messages he can still write to the founder for help", async () => {
+    await env.member("pike@test.invalid", profile("Pike", { age: 40, gender: "Man", location: "Uganda", city: "Gulu" }), { approved: true });
+    await env.sql("update public.members set is_official = true, pays_for_messages = false where first_name = 'Pike'");
+    const pike = (await env.sql("select id from public.members where first_name = 'Pike'")).rows[0].id;
+    await kgosi.goto(env.base + "messages.html?member=" + pike);
+    await kgosi.waitForSelector("#compose:not(.hidden)");
+    assert.equal(await kgosi.isVisible("#paywall"), false, "no paywall in the founder chat");
+    await kgosi.fill("#body", "Pike, how do I pay?");
+    await kgosi.click("#compose button[type=submit]");
+    await kgosi.waitForSelector(".bubble.mine");
+    assert.equal((await env.sql("select count(*)::int n from public.member_messages where recipient_member_id = $1", [pike])).rows[0].n, 1);
+    await kgosi.goto(env.base + "messages.html?member=" + ids.Naledi);
+    await kgosi.waitForSelector("#paywall:not(.hidden)");
+  });
+
   await t.test("the Subscribe page shows the plans and the Orange Money number, and takes his transaction ID", async () => {
     await kgosi.click("#paywall a");
     await kgosi.waitForURL(/upgrade\.html$/);

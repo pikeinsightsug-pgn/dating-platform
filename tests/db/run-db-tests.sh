@@ -110,6 +110,12 @@ done
 PGOPTIONS="-c client_min_messages=notice" psql -v ON_ERROR_STOP=1 -X -q -d "$DB" -f tests/db/hello_reminder_tests.sql 2>&1 \
   | sed -n 's/^psql:[^ ]* NOTICE:  //p; s/^psql:.*ERROR:  /ERROR: /p'
 [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+for file in supabase/member_subscriptions.sql supabase/founder_welcome.sql supabase/founder_welcome.sql; do
+  PGOPTIONS="-c client_min_messages=warning" psql_q -d "$DB" -f "$file"
+done
+PGOPTIONS="-c client_min_messages=notice" psql -v ON_ERROR_STOP=1 -X -q -d "$DB" -f tests/db/welcome_tests.sql 2>&1 \
+  | sed -n 's/^psql:[^ ]* NOTICE:  //p; s/^psql:.*ERROR:  /ERROR: /p'
+[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 
 # The read-only diagnostics must run on the fully migrated database and on one where
 # none of the setup files were applied.

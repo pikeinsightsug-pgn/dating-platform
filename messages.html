@@ -127,8 +127,10 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
   let freeLeft = 0; // free messages left before a subscription is needed (0 when not relevant)
   const paywall = document.getElementById("paywall");
   const freeNote = document.getElementById("free-note");
+  // Writing to the official founder account is always free, so its chat never shows the paywall.
+  const locked = () => mustPay && !(active && officialIds.has(active.id));
   function showFreeNote() {
-    const on = Boolean(active) && !mustPay && freeLeft > 0;
+    const on = Boolean(active) && !mustPay && freeLeft > 0 && !officialIds.has(active.id);
     freeNote.classList.toggle("hidden", !on);
     if (on) {
       freeNote.textContent = "🎁 " + freeLeft + " free message" + (freeLeft === 1 ? "" : "s") + " left. Then subscribe from P10 a week. ";
@@ -138,9 +140,9 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
   }
   function showPaywall(on) {
     mustPay = on;
-    paywall.classList.toggle("hidden", !on || !active);
-    if (active) compose.classList.toggle("hidden", on);
-    if (on) renderQuickReplies(false);
+    paywall.classList.toggle("hidden", !locked() || !active);
+    if (active) compose.classList.toggle("hidden", locked());
+    if (locked()) renderQuickReplies(false);
     showFreeNote();
   }
   async function loadSubscription() {
@@ -293,13 +295,13 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     document.getElementById("block").classList.remove("hidden");
     document.getElementById("report").classList.toggle("hidden", officialIds.has(member.id));
     reportForm.classList.add("hidden"); reportForm.reset();
-    compose.classList.toggle("hidden", mustPay);
-    paywall.classList.toggle("hidden", !mustPay);
+    compose.classList.toggle("hidden", locked());
+    paywall.classList.toggle("hidden", !locked());
     showFreeNote();
     renderList();
     try { await refreshThread(true); await refreshList(); say(""); }
     catch (error) { say(failure(error)); }
-    if (!mustPay) body.focus();
+    if (!locked()) body.focus();
   }
   compose.addEventListener("submit", async event => {
     event.preventDefault();

@@ -267,3 +267,11 @@ message. Men in Botswana are told their first 3 messages are free. At most 40 em
 all reminder emails together stay under Brevo's free 300 a day.
 
 Switch off: `select cron.unschedule('pk-hello-reminders');`
+
+## Welcome that tells new members to say hello; replies to the founder are free (December 2026)
+
+Run `supabase/founder_welcome.sql`, then `supabase/member_subscriptions.sql`, in the SQL editor
+(both safe to rerun). The founder welcome message now tells men the ladies can't see they're
+interested until they write (with "your first 3 messages are free" for men who pay), and tells
+women not to wait to be found. Messages to the official founder account never use up free
+messages and never need a subscription, so members can always reply to you or ask for help.

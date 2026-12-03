@@ -11,6 +11,8 @@ test("the say-hello reminder mentions the free messages", async (t) => {
   await env.member("naledi@test.invalid", profile("Naledi", { gender: "Woman", location: "Botswana", city: "Gaborone" }), { approved: true });
   await env.member("kabo@test.invalid", profile("Kabo", { gender: "Man", location: "Botswana", city: "Maun" }), { approved: true });
   await env.member("juma@test.invalid", profile("Juma", { gender: "Man", location: "Kenya", city: "Nairobi" }), { approved: true });
+  // These members joined a while ago, so Discover shows the yellow reminder (not the welcome).
+  await env.sql("update public.members set created_at = now() - interval '10 days' where user_id is not null");
 
   const nudge = async email => {
     const page = await env.newPage({ mobile: true });
@@ -32,4 +34,21 @@ test("the say-hello reminder mentions the free messages", async (t) => {
   const naledi = await nudge("naledi@test.invalid");
   assert.match(naledi.title, /Don't wait to be found/);
   assert.doesNotMatch(naledi.text, /free/);
+
+  // A man who joined today sees the welcome instead, made for him, with the free messages and a
+  // button that takes him to the members; it shows once.
+  await env.member("tumelo@test.invalid", profile("Tumelo", { gender: "Man", location: "Botswana", city: "Francistown" }), { approved: true });
+  const page = await env.newPage({ mobile: true });
+  await env.login(page, "tumelo@test.invalid");
+  await page.waitForURL(/discover\.html$/);
+  await page.waitForSelector("#welcome-new:not(.hidden)");
+  assert.match(await page.textContent("#welcome-title"), /Welcome, Tumelo! Let the ladies know you're here/);
+  await page.waitForFunction(() => /first 3 messages are free/.test(document.getElementById("welcome-hello").textContent));
+  assert.match(await page.textContent("#welcome-hello"), /Many ladies are waiting/);
+  assert.equal(await page.isVisible("#hello-nudge"), false, "not two boxes at once");
+  await page.click("#welcome-hello-btn");
+  assert.equal(await page.isVisible("#welcome-new"), false);
+  await page.reload();
+  await page.waitForSelector("#hello-nudge:not(.hidden)");
+  assert.equal(await page.isVisible("#welcome-new"), false, "the welcome shows once; the reminder comes next");
 });

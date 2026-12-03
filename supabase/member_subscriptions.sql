@@ -9,6 +9,8 @@
 --     Men elsewhere message free until their country is added (see the end of this file).
 --   * Members who joined before this file was first applied get 7 days free.
 --   * Every man who pays can send his first 3 messages free (pk_settings 'free_messages').
+--     Messages to the official founder account (for example replying to the welcome message,
+--     or asking for help) are always free and never use up the free messages.
 --   * Premium (P20 for 30 days) for members in the payment countries: shown first in Discover,
 --     see who liked you, and a crown badge (the rest is in supabase/premium.sql). Men with an
 --     active messaging subscription have Premium included.
@@ -140,7 +142,8 @@ $founding_men_pay$;
 
 -- Every man who pays can first send a few messages free (3 unless the owner changes
 -- pk_settings 'free_messages'), so he can see that women reply before he subscribes.
--- Every message he has ever sent counts, so the allowance is used once.
+-- Every message he has ever sent to a member counts, so the allowance is used once; messages
+-- to the official founder account do not count.
 insert into public.pk_settings (key, value) values ('free_messages', '3'::jsonb)
   on conflict (key) do nothing;
 create or replace function public.pk_free_messages_left(p_member_id uuid)
@@ -148,7 +151,9 @@ returns integer language sql stable security definer set search_path = ''
 as $$
   select greatest(0,
     coalesce((select (s.value #>> '{}')::integer from public.pk_settings s where s.key = 'free_messages'), 3)
-    - (select count(*)::integer from public.member_messages mm where mm.sender_member_id = p_member_id))
+    - (select count(*)::integer from public.member_messages mm
+       join public.members them on them.id = mm.recipient_member_id
+       where mm.sender_member_id = p_member_id and not coalesce(them.is_official, false)))
 $$;
 revoke all on function public.pk_free_messages_left(uuid) from public, anon, authenticated;
 
@@ -170,6 +175,10 @@ create or replace function public.pk_require_message_subscription()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
+  -- Writing to the official founder account (thanks, questions, help) is always free.
+  if exists (select 1 from public.members o where o.id = new.recipient_member_id and coalesce(o.is_official, false)) then
+    return new;
+  end if;
   if public.pk_must_pay(new.sender_member_id) then
     raise exception 'Subscribe to send messages: P10 for 7 days or P30 for 30 days. Open the Upgrade page to pay with Orange Money.'
       using errcode = 'PK402';
