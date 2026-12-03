@@ -256,3 +256,14 @@ data is changed. Until it is applied, the Discover page simply does not show the
   to members who want to meet men or everyone, and only if he wants to meet them too.
 - Newcomers with a photo come first. Blocked pairs, the official account, test accounts, paused
   and banned members never appear.
+
+## "Say hello" reminders for men (December 2026)
+
+Apply `supabase/hello_reminders.sql` in the Supabase SQL editor (after the unread-message,
+photo-reminder, push and subscription files). Safe to rerun. Once a day at 11:10 Botswana time
+it reminds approved men who joined at least a day ago and have not written to anyone, by email
+and phone notification: at most once a week and 4 times in total, never after their first
+message. Men in Botswana are told their first 3 messages are free. At most 40 emails a day, so
+all reminder emails together stay under Brevo's free 300 a day.
+
+Switch off: `select cron.unschedule('pk-hello-reminders');`
