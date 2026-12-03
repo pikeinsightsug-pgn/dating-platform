@@ -143,7 +143,7 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     <h2 id="welcome-title">🎉 Welcome to P.K CONNECT!</h2>
     <p id="welcome-hello">You're in. Browse the members below and say hello to anyone you like. 💬</p>
     <p class="welcome-tip">📸 Tip: members with a clear photo and a few words about themselves get many more replies.</p>
-    <div class="welcome-actions"><a class="btn" href="dashboard.html#profile-panel">✨ Complete my profile</a><button class="secondary" type="button" id="welcome-close">Start browsing</button></div>
+    <div class="welcome-actions"><button class="btn" type="button" id="welcome-hello-btn">👋 Find someone to say hello to</button><a class="btn secondary" href="dashboard.html#profile-panel">✨ Complete my profile</a><button class="secondary" type="button" id="welcome-close">Close</button></div>
   </section>
   <h1>Discover members</h1>
   <p>Adult members only, with fake accounts removed by our team. Contact details are never shown — use private messages to get to know someone.</p>
@@ -519,6 +519,15 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     return { title: "👋 Say hello to someone!",
       text: "Send a friendly message to someone you like, and mention something from their profile. Personal messages get many more replies than just “Hi”." };
   }
+  // "🎁 Your first 3 messages are free." for men who pay for messaging and have not used them.
+  async function freeMessagesLine() {
+    try {
+      const sub = await db.rpc("my_subscription");
+      const mine = sub && !sub.error && Array.isArray(sub.data) ? sub.data[0] : null;
+      const left = mine && mine.pays_for_messages ? Number(mine.free_messages_left) || 0 : 0;
+      return left > 0 ? "🎁 Your first " + left + (left === 1 ? " message is" : " messages are") + " free." : "";
+    } catch (e) { return ""; }
+  }
   async function showHelloNudge(profile) {
     try { if (sessionStorage.getItem("fyp_hello_closed")) return; } catch (e) { /* storage blocked */ }
     const { data, error } = await db.rpc("list_my_conversations");
@@ -528,12 +537,8 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     if (chats.length) return;
     const words = helloWords(profile);
     // Men who pay for messaging and have not used their free messages are told so.
-    try {
-      const sub = await db.rpc("my_subscription");
-      const mine = sub && !sub.error && Array.isArray(sub.data) ? sub.data[0] : null;
-      const left = mine && mine.pays_for_messages ? Number(mine.free_messages_left) || 0 : 0;
-      if (left > 0) words.text += " 🎁 Your first " + left + (left === 1 ? " message is" : " messages are") + " free.";
-    } catch (e) { /* not set up yet: the reminder still shows */ }
+    const free = await freeMessagesLine();
+    if (free) words.text += " " + free;
     document.getElementById("hello-title").textContent = words.title;
     document.getElementById("hello-text").textContent = words.text;
     const box = document.getElementById("hello-nudge"); box.classList.remove("hidden");
@@ -815,17 +820,39 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     ownId = profile.id;
     window.FYP.showSignedIn(profile, data.session.user);
     window.FYP.startUnreadAlerts(db, profile);
-    // First visit straight after joining.
+    // A new member's first visit (however they arrived: straight after joining, or after
+    // confirming their email and logging in) opens with a welcome that tells them to say hello.
     const hello = helloWords(profile);
+    const isMan = /^(man|male|men)$/i.test(String(profile.gender || ""));
+    const firstName = String(profile.first_name || "").trim();
+    document.getElementById("welcome-title").textContent = isMan
+      ? "🎉 Welcome" + (firstName ? ", " + firstName : "") + "! Let the ladies know you're here"
+      : "🎉 Welcome to P.K CONNECT" + (firstName ? ", " + firstName : "") + "!";
     document.getElementById("welcome-hello").textContent = "You're in! " + hello.text;
-    if (new URLSearchParams(location.search).get("welcome") === "1" && profile.approved === true) {
+    document.getElementById("welcome-hello-btn").textContent = isMan ? "👋 Find a lady to say hello to" : "👋 Find someone to say hello to";
+    const seenKey = "fyp_welcome_seen:" + profile.id;
+    let seen = false;
+    try { seen = !!localStorage.getItem(seenKey); } catch (e) { /* storage blocked */ }
+    const joinedRecently = profile.created_at && Date.now() - Date.parse(profile.created_at) < 7 * 24 * 60 * 60 * 1000;
+    let welcomeShown = false;
+    if (profile.approved === true && profile.is_official !== true
+        && (new URLSearchParams(location.search).get("welcome") === "1" || (joinedRecently && !seen))) {
       document.getElementById("welcome-new").classList.remove("hidden");
+      welcomeShown = true;
+      try { localStorage.setItem(seenKey, "1"); } catch (e) { /* storage blocked */ }
       history.replaceState(null, "", "discover.html");
+      freeMessagesLine().then(free => { if (free) document.getElementById("welcome-hello").textContent += " " + free; });
     }
     document.getElementById("welcome-close").addEventListener("click", () => document.getElementById("welcome-new").classList.add("hidden"));
+    document.getElementById("welcome-hello-btn").addEventListener("click", () => {
+      document.getElementById("welcome-new").classList.add("hidden");
+      const grid = document.getElementById("profiles");
+      if (grid) grid.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     document.getElementById("official-self").classList.toggle("hidden", profile.is_official !== true);
     if (profile.approved === true && profile.is_official !== true) showOfficial();
-    if (profile.approved === true && profile.is_official !== true) showHelloNudge(profile).catch(() => {});
+    // The yellow reminder waits until after the welcome (no two boxes saying the same thing).
+    if (profile.approved === true && profile.is_official !== true && !welcomeShown) showHelloNudge(profile).catch(() => {});
     if (profile.approved === true && !legacyMode) await startLikes().catch(() => {});
     if (profile.approved === true && profile.is_official !== true && !legacyMode) {
       loadJustJoined().catch(() => document.getElementById("just-joined").classList.add("hidden"));
