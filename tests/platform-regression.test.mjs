@@ -618,3 +618,16 @@ test("invite links: remembered from the link, claimed once, members see only the
   assert.match(sql, /grant execute on function public\.claim_invite\(text\) to authenticated;/);
   assert.doesNotMatch(sql, /grant execute on function public\.(my_invite|claim_invite)[^;]*anon/, "visitors who are not signed in cannot call them");
 });
+
+test("the payment helper can install 'PK Payments' as its own app that opens her payments page", async () => {
+  const manifest = JSON.parse(await read("admin/payments.webmanifest"));
+  assert.equal(manifest.short_name, "PK Payments");
+  assert.match(manifest.start_url, /^\.\/payments\.html/);
+  assert.equal(manifest.scope, "./payments.html", "the app covers only the payments page, never the owner console");
+  assert.equal(manifest.display, "standalone");
+  assert.ok(manifest.icons.some(i => i.sizes === "512x512"));
+  const page = await read("admin/payments.html");
+  assert.match(page, /<link rel="manifest" href="payments\.webmanifest">/);
+  assert.match(page, /<meta name="robots" content="noindex,nofollow">/);
+  assert.doesNotMatch(await read("admin/index.html"), /payments\.webmanifest/, "the owner console is not part of the app");
+});
