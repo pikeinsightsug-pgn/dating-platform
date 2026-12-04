@@ -8,6 +8,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#b32663">
 <link rel="icon" type="image/png" href="../assets/app/favicon-32.png">
+<link rel="manifest" href="payments.webmanifest">
+<link rel="apple-touch-icon" href="../assets/app/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="PK Payments">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Payments | P.K CONNECT</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fff8fb;color:#241b23;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45}
@@ -25,6 +29,7 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
 .pay .amount{display:inline-block;padding:3px 10px;border-radius:999px;background:#b32663;color:#fff;font-weight:800;margin-bottom:6px}
 .pay .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .done{border:1px solid #eadfe4;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px;background:#fff}
+.install{border:2px dashed #e9a9c4;background:#fff7fb}.install p{margin:0 0 10px}
 .hidden{display:none!important}
 </style>
 </head>
@@ -33,6 +38,12 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
   <div class="brand">P.K <span>CONNECT</span> ❤️</div>
   <h1>💳 Orange Money payments</h1>
   <p class="muted">For confirming members' subscription payments. Check every transaction ID on the Orange Money phone before you confirm.</p>
+
+  <section id="install" class="panel install hidden" aria-labelledby="install-title">
+    <h2 id="install-title" style="margin:0 0 6px;font-size:18px">📲 Put this on your phone</h2>
+    <p id="install-text">Add "PK Payments" to your home screen. Then one tap opens your payments, like an app.</p>
+    <button id="install-btn" type="button" class="hidden">📲 Add to my phone</button>
+  </section>
 
   <form id="signin-form" class="panel">
     <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
@@ -141,6 +152,30 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
   $("signout").onclick = async () => { clearTimeout(timer); await db.auth.signOut(); location.reload(); };
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").classList.contains("hidden")) load().catch(() => {}); });
   db.auth.getSession().then(({ data }) => { if (data.session) start(data.session); });
+
+  // "PK Payments" as an app on the phone: offer it unless it is already open as the app.
+  const installed = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (!installed) {
+    const iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    $("install-text").textContent = iphone
+      ? "On iPhone: tap the Share button (square with an arrow) at the bottom of Safari, then \"Add to Home Screen\"."
+      : "In Chrome: tap ⋮ (top right), then \"Add to Home screen\" or \"Install app\". Then one tap opens your payments.";
+    $("install").classList.remove("hidden");
+    let prompt = null;
+    window.addEventListener("beforeinstallprompt", event => {
+      event.preventDefault(); prompt = event;
+      $("install-text").textContent = "Add \"PK Payments\" to your home screen. Then one tap opens your payments, like an app.";
+      $("install-btn").classList.remove("hidden");
+    });
+    $("install-btn").onclick = async () => {
+      if (!prompt) return;
+      prompt.prompt();
+      const choice = await prompt.userChoice.catch(() => null);
+      prompt = null;
+      if (choice && choice.outcome === "accepted") $("install").classList.add("hidden");
+    };
+    window.addEventListener("appinstalled", () => $("install").classList.add("hidden"));
+  }
 })();
 </script>
 </body>
