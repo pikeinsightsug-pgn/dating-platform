@@ -181,6 +181,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     if (window.FYP.isMissingFunction(error)) return "Private messaging is not switched on yet. The administrator needs to apply supabase/discovery_messaging_safety.sql.";
     const message = String((error && error.message) || "");
     if (/too quickly|too many|for your safety|new members can start|personal message/i.test(message)) return message;
+    if (error && error.code === "PKPHT") return "Add your profile photo to start chatting. It takes less than a minute.";
     if (error && error.code === "PK402") return "Subscribe to send messages: " + weeklyPrice + " for 7 days or " + monthlyPrice + " for 30 days.";
     if (/cannot receive messages/i.test(message)) return "This member cannot receive messages.";
     return "Something went wrong. Check your connection and try again.";
@@ -377,6 +378,8 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     window.FYP.showSignedIn(profile, data.session.user);
     window.FYP.startUnreadAlerts(db, profile, { banner: false });
     if (!profile.approved) { say("Messaging opens once the platform owner approves your profile. Your profile stays private until then."); return; }
+    // New members add a photo before chatting (supabase/photo_required.sql).
+    if (await window.FYP.photoGate(db, profile)) { say(""); return; }
     officialIds = new Set((await window.FYP.listOfficialAccounts(db)).map(account => account.id));
     await loadSubscription();
     try { await refreshList(); }

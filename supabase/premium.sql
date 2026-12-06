@@ -136,7 +136,15 @@ declare
   page_offset integer := greatest(0, coalesce(p_offset, 0));
   my_city text;
   my_country text;
+  photo_missing boolean := false;
 begin
+  -- New members add a photo before browsing (supabase/photo_required.sql, when applied).
+  if to_regprocedure('public.pk_photo_required(uuid)') is not null then
+    execute 'select public.pk_photo_required($1)' into photo_missing using me;
+    if photo_missing then
+      raise exception 'Add your profile photo to start meeting people.' using errcode = 'PKPHT';
+    end if;
+  end if;
   select public.normalized_city(own.city), own.location into my_city, my_country
   from public.members own where own.id = me;
 
