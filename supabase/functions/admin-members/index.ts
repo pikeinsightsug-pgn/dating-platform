@@ -5,7 +5,7 @@ import { growthStats, nudgeStats } from "../_shared/growth-stats.js";
 
 // Bump when this function changes; the owner console compares it with the version it expects,
 // so the owner can see whether the deployed function is current without opening Supabase.
-const FUNCTION_VERSION = "2026-12-06a";
+const FUNCTION_VERSION = "2026-12-06b";
 
 // Lists are read in pages so the console keeps showing everyone as the community grows
 // (a single request returns at most 1000 rows). `page` builds the query for one range.
@@ -61,7 +61,7 @@ Deno.serve(async (req: Request) => {
     action?: string; member_id?: string; user_id?: string; identity_verified?: boolean;
     status?: string; legacy_id?: string; is_test_account?: boolean; is_official?: boolean; notes?: string; photo_id?: string;
     email?: string; consent?: boolean; redirect_to?: string; profile?: Record<string, unknown>;
-    payment_id?: string; note?: string;
+    payment_id?: string; note?: string; decision?: string; photo_path?: string; member_ids?: string[];
   };
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON." }, 400); }
 
@@ -399,6 +399,62 @@ Deno.serve(async (req: Request) => {
     const { error } = await db.rpc("pk_reject_member_payment", { p_payment_id: body.payment_id, p_note: note });
     if (error) return json({ error: error.message || "Could not reject the payment." }, 409);
     return json({ rejected: body.payment_id });
+  }
+
+  // "New photos to check" (supabase/photo_required.sql): profile photos the owner has not
+  // accepted yet, newest members first. Accepting marks that exact photo as checked; removing
+  // deletes it, asks the member for a genuine photo and tells them why from the founder account.
+  if (body.action === "list_new_photos") {
+    const { data: all, error: listError } = await readAllRows<Record<string, unknown>>((from, to) => db.from("members")
+      .select("id, user_id, first_name, age, gender, city, location, created_at, profile_photo_url, photo_reviewed_path")
+      .eq("approved", true).eq("is_official", false).not("profile_photo_url", "is", null)
+      .order("created_at", { ascending: false }).range(from, to));
+    if (listError) return json({ error: "Photo checks are not switched on yet. Apply supabase/photo_required.sql first.", detail: listError.message }, 500);
+    const rows = all || [];
+    const waiting = rows.filter(m => m.user_id && m.profile_photo_url !== m.photo_reviewed_path
+      && isMemberPhotoPathOwnedByUser(String(m.user_id), String(m.profile_photo_url)));
+    const page = waiting.slice(0, 30);
+    const urls = await signPhotos(page.map(m => String(m.profile_photo_url)));
+    return json({ total: waiting.length, photos: page.map(m => ({ member_id: m.id, first_name: m.first_name, age: m.age,
+      gender: m.gender, city: m.city, location: m.location, created_at: m.created_at,
+      photo_path: m.profile_photo_url, photo_url: urls.get(String(m.profile_photo_url)) || null })) });
+  }
+
+  if (body.action === "review_photo") {
+    if (typeof body.member_id !== "string" || !uuid.test(body.member_id) || typeof body.photo_path !== "string"
+        || !["accept", "remove"].includes(String(body.decision))) {
+      return json({ error: "A member, their photo and a decision are required." }, 400);
+    }
+    const { data: member, error: memberError } = await db.from("members")
+      .select("id, user_id, first_name, profile_photo_url").eq("id", body.member_id).maybeSingle();
+    if (memberError) return json({ error: "Could not load the member." }, 500);
+    if (!member || member.profile_photo_url !== body.photo_path) return json({ error: "This photo has changed since you loaded the list. Refresh." }, 409);
+    if (body.decision === "accept") {
+      const { error } = await db.from("members").update({ photo_reviewed_path: body.photo_path }).eq("id", member.id);
+      if (error) return json({ error: "Could not save. Apply supabase/photo_required.sql first.", detail: error.message }, 500);
+      return json({ accepted: member.id });
+    }
+    const { error } = await db.from("members")
+      .update({ profile_photo_url: null, photo_reviewed_path: null, photo_removed_at: new Date().toISOString() }).eq("id", member.id);
+    if (error) return json({ error: "Could not remove the photo. Apply supabase/photo_required.sql first.", detail: error.message }, 500);
+    let fileRemoved = false;
+    if (isMemberPhotoPathOwnedByUser(String(member.user_id), body.photo_path)) {
+      const { error: fileError } = await db.storage.from("profile-photos").remove([body.photo_path]);
+      fileRemoved = !fileError;
+    }
+    // A short, kind explanation from the founder account, so the member knows what to do.
+    let told = false;
+    const { data: official } = await db.from("members").select("id").eq("is_official", true).limit(1).maybeSingle();
+    if (official) {
+      const reason = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 200) : "it does not clearly show your own face";
+      const text = "Hi " + (member.first_name || "there") + " 👋 We removed your profile photo because " + reason + ". "
+        + "To keep P.K CONNECT genuine, please add a clear, recent photo of yourself (no logos, flowers, cartoons or other people). "
+        + "You can add it in My Profile. Thank you! 🙏 – Pike, P.K CONNECT";
+      const { error: messageError } = await db.from("member_messages")
+        .insert({ sender_member_id: official.id, recipient_member_id: member.id, body: text });
+      told = !messageError;
+    }
+    return json({ removed: member.id, file_removed: fileRemoved, member_told: told });
   }
 
   if (body.action === "list_reports") {

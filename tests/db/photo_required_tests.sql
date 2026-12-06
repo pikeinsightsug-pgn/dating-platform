@@ -38,3 +38,15 @@ select t_assert(not pk_photo_required(current_setting('t.apio')::uuid), 'PHOTO: 
 set role anon;
 select t_denied('select my_photo_required()', 'PHOTO: visitors cannot call it');
 reset role;
+-- The owner removes a photo that is not genuine: even a member who joined before the rule must
+-- add a new one, and members cannot clear that themselves.
+update members set profile_photo_url = null, photo_removed_at = now() where user_id = '9e9e9e9e-0000-4000-8000-000000000001';
+begin; select set_config('request.jwt.claim.sub', '9e9e9e9e-0000-4000-8000-000000000001', true); set local role authenticated;
+select t_assert(my_photo_required(), 'PHOTO CHECK: a member whose photo the owner removed is asked for a new one');
+select t_denied('select send_member_message(''' || current_setting('t.apio') || '''::uuid, ''Hi again'')', 'PHOTO CHECK: and cannot chat until she adds one');
+select t_denied('update members set photo_removed_at = null where user_id = auth.uid()', 'PHOTO CHECK: members cannot clear the removal themselves');
+select t_denied('update members set photo_reviewed_path = ''x'' where user_id = auth.uid()', 'PHOTO CHECK: or mark their own photo as checked');
+insert into storage.objects (bucket_id, name) values ('profile-photos', '9e9e9e9e-0000-4000-8000-000000000001/real.jpg');
+update members set profile_photo_url = '9e9e9e9e-0000-4000-8000-000000000001/real.jpg' where user_id = auth.uid();
+select t_assert(not my_photo_required(), 'PHOTO CHECK: after adding a new photo she can meet people again');
+commit;

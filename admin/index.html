@@ -80,6 +80,10 @@ input{font:inherit;padding:12px;border:1px solid #e5cbd7;border-radius:10px;widt
 <div class="panel"><div class="row"><h2>Original registrations (Google Form)</h2><button id="legacy-toggle" class="secondary" type="button">Show</button></div>
 <p class="muted">The archived original answers. Linking records which member profile belongs to the person; it never changes, merges or approves the profile. Verify the person first (for example on WhatsApp). Contact details here are private — never share this page.</p>
 <div id="legacy-summary" class="muted">Load registrations to see the archive.</div><div id="legacy" class="hidden"></div></div>
+<div class="panel" id="photos-panel"><div class="row"><h2 id="photos-title">🖼️ New photos to check</h2><span><button id="photos-accept-all" class="secondary hidden" type="button">✅ Accept all shown</button> <button id="photos-refresh" class="secondary" type="button">Refresh</button></span></div>
+<p class="muted">Each new or changed profile photo appears here once. Keep photos that clearly show the member's own face. Remove logos, flowers, cartoons, celebrities, group photos or anything inappropriate: the member is asked (from the founder account) to add a genuine photo, and cannot browse or chat until they do.</p>
+<div id="photos" class="photo-review muted">Load registrations to see new photos.</div></div>
+<style>.photo-review{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.photo-review article{border:1px solid #f0dfe7;border-radius:16px;padding:10px;background:#fff}.photo-review img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:12px;background:#fde8f0;display:block}.photo-review h3{margin:8px 0 2px;font-size:16px}.photo-review p{margin:0 0 8px;font-size:13px}.photo-review .actions{display:grid;gap:6px}.photo-review button{width:100%}</style>
 <div class="panel" id="payments-panel"><div class="row"><h2 id="payments-title">💳 Mobile money payments</h2><button id="payments-refresh" class="secondary" type="button">Refresh</button></div>
 <p class="muted">Check each transaction ID on the phone that received it first (Botswana: Orange Money 72 650 984 · Zimbabwe: EcoCash +263 77 257 0410). Confirm only payments that really arrived; the member can send messages straight away. Reject anything you cannot find.</p>
 <div id="payments" class="muted">Load registrations to see payments.</div></div>
@@ -124,7 +128,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     return data;
   }
   // The admin-members version this console was written for (FUNCTION_VERSION in its index.ts).
-  const EXPECTED_FUNCTION_VERSION = "2026-12-06a";
+  const EXPECTED_FUNCTION_VERSION = "2026-12-06b";
   // A feature whose Edge Function code is not deployed yet must not break the console.
   const notDeployed = error => error && error.unsupported
     ? "This feature needs the latest admin-members Edge Function. Redeploy it (see supabase/ADMIN_APPROVAL_SETUP.md)."
@@ -280,6 +284,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     loadGrowth();
     loadReports().catch(e => { $("reports").textContent = notDeployed(e); });
     loadPayments().catch(e => { $("payments").textContent = notDeployed(e); });
+    loadNewPhotos().catch(e => { $("photos").textContent = notDeployed(e); });
     loadLegacy().catch(e => { $("legacy-summary").textContent = notDeployed(e); });
     const m = data.metrics;
     $("total").textContent = m.total;
@@ -459,6 +464,50 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
       root.append(card);
     });
   }
+
+  // New photos to check (supabase/photo_required.sql): accept genuine ones, remove the rest.
+  let shownPhotos = [];
+  async function loadNewPhotos() {
+    const data = await invoke("list_new_photos");
+    shownPhotos = data.photos || [];
+    $("photos-title").textContent = "🖼️ New photos to check" + (data.total ? " (" + data.total + ")" : "");
+    $("photos-accept-all").classList.toggle("hidden", !shownPhotos.length);
+    const root = $("photos"); root.innerHTML = "";
+    if (!shownPhotos.length) { root.textContent = "No new photos to check. 👍"; return; }
+    shownPhotos.forEach(p => {
+      const card = el("article");
+      const img = document.createElement("img"); img.alt = "Profile photo of " + (p.first_name || "member");
+      if (p.photo_url) img.src = p.photo_url;
+      card.append(img, el("h3", (p.first_name || "Member") + (p.age ? ", " + p.age : "")),
+        el("p", [p.gender, p.city, p.location].filter(Boolean).join(" · "), "muted"));
+      const row = el("div", null, "actions");
+      const ok = el("button", "✅ Looks genuine"); ok.type = "button";
+      ok.onclick = () => reviewPhoto(p, "accept");
+      const no = el("button", "🗑️ Remove photo", "secondary"); no.type = "button";
+      no.onclick = () => reviewPhoto(p, "remove");
+      row.append(ok, no); card.append(row); root.append(card);
+    });
+  }
+  async function reviewPhoto(p, decision, quiet) {
+    let note = "";
+    if (decision === "remove") {
+      note = prompt("Remove " + (p.first_name || "this member") + "'s photo? They will be asked for a genuine photo.\n\nReason they will see (you can change it):",
+        "it does not clearly show your own face");
+      if (note === null) return false;
+    }
+    try {
+      await invoke("review_photo", p.member_id, { photo_path: p.photo_path, decision, note });
+      if (!quiet) { say(decision === "accept" ? "Photo accepted." : "Photo removed. " + (p.first_name || "The member") + " has been asked for a genuine photo."); await loadNewPhotos(); }
+      return true;
+    } catch (e) { say(e.message || "Could not update the photo."); return false; }
+  }
+  $("photos-refresh").onclick = () => loadNewPhotos().catch(e => { $("photos").textContent = notDeployed(e); });
+  $("photos-accept-all").onclick = async () => {
+    if (!shownPhotos.length || !confirm("Accept all " + shownPhotos.length + " photos shown? Only do this if you have looked at every one.")) return;
+    say("Accepting photos…");
+    for (const p of [...shownPhotos]) await reviewPhoto(p, "accept", true);
+    say("Photos accepted."); await loadNewPhotos();
+  };
 
   // Mobile money payments (supabase/member_subscriptions.sql): newest waiting ones first.
   async function loadPayments() {

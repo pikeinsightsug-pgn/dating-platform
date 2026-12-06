@@ -1,5 +1,6 @@
 -- New members need a profile photo before they can browse Discover or send messages
--- (December 2026). Joining stays quick: the photo is asked for straight after joining.
+-- (December 2026). The owner can also check new photos and remove ones that are not genuine;
+-- that member is then asked for a new photo too. Joining stays quick: the photo is asked for straight after joining.
 -- Members who joined BEFORE this file was first applied are not affected, with or without a
 -- photo. The official founder account and the owner's test accounts are never asked.
 -- Writing to the official founder account (for help) stays possible without a photo.
@@ -20,6 +21,13 @@ begin
 end;
 $preflight$;
 
+-- Photo checks by the owner (owner console "New photos to check"): the photo the owner last
+-- accepted, and when the owner last removed a photo that was not genuine. A member whose photo
+-- was removed must add a new one before meeting people, whenever they joined.
+alter table public.members add column if not exists photo_reviewed_path text;
+alter table public.members add column if not exists photo_removed_at timestamptz;
+revoke update (photo_reviewed_path, photo_removed_at) on public.members from public, anon, authenticated;
+
 -- Members who join from this moment on need a photo.
 insert into public.pk_settings (key, value) values ('photo_required_from', to_jsonb(now()))
   on conflict (key) do nothing;
@@ -28,8 +36,9 @@ create or replace function public.pk_photo_required(p_member_id uuid)
 returns boolean language sql stable security definer set search_path = ''
 as $$
   select coalesce((
-    select m.created_at >= coalesce((select (s.value #>> '{}')::timestamptz from public.pk_settings s
-                                     where s.key = 'photo_required_from'), 'infinity')
+    select (m.created_at >= coalesce((select (s.value #>> '{}')::timestamptz from public.pk_settings s
+                                      where s.key = 'photo_required_from'), 'infinity')
+            or m.photo_removed_at is not null)
        and nullif(trim(coalesce(m.profile_photo_url, '')), '') is null
        and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
     from public.members m where m.id = p_member_id), false)
