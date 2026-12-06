@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" href="assets/app/favicon-32.png">
 <link rel="apple-touch-icon" href="assets/app/apple-touch-icon.png">
 <title>Subscribe | P.K CONNECT – Find Your Person</title>
-<meta name="description" content="Subscribe to send messages on P.K CONNECT – P10 for 7 days or P30 for 30 days, paid with Orange Money.">
+<meta name="description" content="Subscribe to send messages on P.K CONNECT, paid with mobile money: Orange Money in Botswana, EcoCash in Zimbabwe.">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fff8fb;color:#241b23;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
 .wrap{max-width:720px;margin:0 auto;padding:24px 16px 48px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -53,11 +53,11 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
   </header>
   <p id="signed-in" class="signed-in hidden" role="status"></p>
   <h1>💌 Subscribe</h1>
-  <p class="lead">Joining, browsing and reading messages are always free. Men in Botswana subscribe to send messages, and anyone in Botswana can get 👑 Premium.</p>
+  <p class="lead">Joining, browsing and reading messages are always free. In Botswana (men) and Zimbabwe (everyone), members subscribe to send messages after 3 free ones.</p>
   <p id="status" class="state wait" role="status" aria-live="polite">Checking your account…</p>
 
   <section id="premium" class="panel premium hidden" aria-labelledby="premium-title">
-    <h2 id="premium-title">👑 Premium – P20 for 30 days</h2>
+    <h2 id="premium-title">👑 Premium – <span id="premium-price">P20</span> for 30 days</h2>
     <ul class="perks">
       <li><strong>🚀 Shown first in Discover</strong> – your profile appears at the top, so more people see you.</li>
       <li><strong>❤️ See who liked you</strong> – names and photos of everyone who liked you, so you can like them back.</li>
@@ -70,21 +70,21 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     <section class="panel" aria-labelledby="plans-title">
       <h2 id="plans-title">1. Choose your plan</h2>
       <div class="plans" role="radiogroup" aria-label="Plan">
-        <label class="plan"><input type="radio" name="plan" value="weekly" form="pay-form"><span>Weekly</span><b>P10</b><small>7 days of messaging</small></label>
-        <label class="plan"><input type="radio" name="plan" value="monthly" form="pay-form" checked><span class="best">Best value</span><span>Monthly</span><b>P30</b><small>30 days · save P10 · 👑 Premium included</small></label>
-        <label class="plan hidden" id="plan-premium"><input type="radio" name="plan" value="premium" form="pay-form"><span>👑 Premium</span><b>P20</b><small>30 days · seen first · see who liked you</small></label>
+        <label class="plan"><input type="radio" name="plan" value="weekly" form="pay-form"><span>Weekly</span><b id="price-weekly">P10</b><small id="note-weekly">7 days of messaging</small></label>
+        <label class="plan"><input type="radio" name="plan" value="monthly" form="pay-form" checked><span class="best">Best value</span><span>Monthly</span><b id="price-monthly">P30</b><small id="note-monthly">30 days · save P10 · 👑 Premium included</small></label>
+        <label class="plan hidden" id="plan-premium"><input type="radio" name="plan" value="premium" form="pay-form"><span>👑 Premium</span><b id="price-premium">P20</b><small>30 days · seen first · see who liked you</small></label>
       </div>
     </section>
 
     <section class="panel" aria-labelledby="how-title">
-      <h2 id="how-title">2. Pay with Orange Money</h2>
+      <h2 id="how-title">2. Pay with <span class="pay-method">Orange Money</span></h2>
       <ol class="steps">
-        <li>Open <strong>Orange Money</strong> on your phone and choose <strong>Send money</strong>.</li>
+        <li>Open <strong class="pay-method">Orange Money</strong> on your phone and choose <strong>Send money</strong>.</li>
         <li>Send <strong id="amount-text">P30</strong> to this number:</li>
       </ol>
-      <div class="payee"><span class="num">72 650 984</span><span>Name shown: <span class="name">Oteng Kgomanyane</span></span></div>
+      <div class="payee"><span class="num" id="payee-number">72 650 984</span><span>Name shown: <span class="name payee-name">Oteng Kgomanyane</span></span></div>
       <ol class="steps" start="3" style="margin-top:10px">
-        <li>Check that the name <strong>Oteng Kgomanyane</strong> appears before you confirm.</li>
+        <li>Check that the name <strong class="payee-name">Oteng Kgomanyane</strong> appears before you confirm.</li>
         <li>Keep the <strong>confirmation SMS</strong>. It contains the transaction ID.</li>
       </ol>
     </section>
@@ -92,7 +92,7 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     <section class="panel" aria-labelledby="confirm-title">
       <h2 id="confirm-title">3. Tell us you've paid</h2>
       <form id="pay-form" novalidate>
-        <label class="field" for="reference">Orange Money transaction ID</label>
+        <label class="field" for="reference"><span class="pay-method">Orange Money</span> transaction ID</label>
         <input id="reference" name="reference" type="text" autocomplete="off" autocapitalize="characters" maxlength="40" required>
         <span class="hint">Copy it from the confirmation SMS, for example PP241128.1234.A12345.</span>
         <label class="field" for="phone">Phone number you paid from</label>
@@ -122,8 +122,30 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
   const db = window.FYP && window.FYP.createClient();
   if (!db) { say("Account service could not load. Refresh and try again.", "need"); return; }
   const day = value => new Date(value).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
-  const PLAN = { weekly: "Weekly · P10 · 7 days", monthly: "Monthly · P30 · 30 days", premium: "👑 Premium · P20 · 30 days" };
-  const PRICE = { weekly: "P10", monthly: "P30", premium: "P20" };
+  // Prices, currency, service and the person paid come from the member's country plan
+  // (supabase/member_subscriptions.sql); Botswana's are shown until it has loaded.
+  let PRICE = { weekly: "P10", monthly: "P30", premium: "P20" };
+  const SYMBOL = { BWP: "P", USD: "$" };
+  const money = (symbol, value) => symbol + (Number(value) % 1 ? Number(value).toFixed(2) : String(Number(value)));
+  const PLAN_NAME = { weekly: "Weekly", monthly: "Monthly", premium: "👑 Premium" };
+  const DAYS = { weekly: "7 days", monthly: "30 days", premium: "30 days" };
+  const planLine = p => PLAN_NAME[p.plan] + " · " + (p.amount != null ? money(SYMBOL[p.currency] || (p.currency ? p.currency + " " : ""), p.amount) : PRICE[p.plan]) + " · " + DAYS[p.plan];
+  function applyPlan(me) {
+    if (!me.pay_country) return;
+    const sym = me.pay_symbol || "";
+    PRICE = { weekly: money(sym, me.price_weekly), monthly: money(sym, me.price_monthly), premium: me.price_premium != null ? money(sym, me.price_premium) : "" };
+    $("price-weekly").textContent = PRICE.weekly; $("price-monthly").textContent = PRICE.monthly;
+    if (me.price_premium != null) { $("price-premium").textContent = PRICE.premium; $("premium-price").textContent = PRICE.premium; }
+    const saving = Number(me.price_weekly) * 4 - Number(me.price_monthly);
+    const included = me.price_premium == null ? " · 👑 Premium included" : "";
+    $("note-weekly").textContent = "7 days of messaging" + included;
+    $("note-monthly").textContent = "30 days" + (saving > 0 ? " · save " + money(sym, saving) : "") + " · 👑 Premium included";
+    document.querySelectorAll(".pay-method").forEach(el => { el.textContent = me.pay_method || "mobile money"; });
+    document.querySelectorAll(".payee-name").forEach(el => { el.textContent = me.payee_name || ""; });
+    $("payee-number").textContent = me.payee_number || "";
+    const checked = document.querySelector("input[name=plan]:checked");
+    $("amount-text").textContent = PRICE[checked ? checked.value : "monthly"];
+  }
   const STATE = { pending: "Waiting to be confirmed", confirmed: "Confirmed", rejected: "Not found" };
 
   document.querySelectorAll("input[name=plan]").forEach(input => input.addEventListener("change", () => {
@@ -131,11 +153,11 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
   }));
 
   async function loadHistory() {
-    const { data, error } = await db.from("member_payments").select("plan, status, created_at, owner_note").order("created_at", { ascending: false }).limit(20);
+    const { data, error } = await db.from("member_payments").select("plan, amount, currency, status, created_at, owner_note").order("created_at", { ascending: false }).limit(20);
     if (error || !data || !data.length) { $("history-panel").classList.add("hidden"); return; }
     $("history").replaceChildren(...data.map(p => {
       const li = document.createElement("li");
-      const left = document.createElement("span"); left.textContent = day(p.created_at) + " · " + PLAN[p.plan];
+      const left = document.createElement("span"); left.textContent = day(p.created_at) + " · " + planLine(p);
       const badge = document.createElement("span"); badge.className = "badge " + p.status; badge.textContent = STATE[p.status] || p.status;
       if (p.status === "rejected" && p.owner_note) badge.title = p.owner_note;
       li.append(left, badge); return li;
@@ -151,6 +173,7 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     }
     const me = data && data[0];
     if (!me) { window.location.replace("dashboard.html?profile=recovery"); return; }
+    applyPlan(me);
     // The payment list is filled in first, so the message and the list appear together.
     await loadHistory();
     const now = Date.now();
@@ -173,7 +196,7 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
       ["weekly", "monthly"].forEach(v => document.querySelector("input[name=plan][value=" + v + "]").closest("label").classList.add("hidden"));
       if (premiumOn) {
         document.querySelector("input[name=plan][value=premium]").checked = true;
-        $("amount-text").textContent = "P20";
+        $("amount-text").textContent = PRICE.premium;
         say(me.pending_payments > 0
           ? "⏳ Thank you! We received your payment details and will confirm them soon (usually within a few hours)."
           : "✅ Messaging is free for you. Want more? Get 👑 Premium below.", me.pending_payments > 0 ? "wait" : "ok");
@@ -205,7 +228,7 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     const form = event.currentTarget, button = form.querySelector("button");
     const plan = (document.querySelector("input[name=plan]:checked") || {}).value;
     const reference = $("reference").value.trim(), phone = $("phone").value.trim();
-    const problem = !plan ? "Choose a plan." : reference.length < 4 ? "Enter the transaction ID from your Orange Money SMS."
+    const problem = !plan ? "Choose a plan." : reference.length < 4 ? "Enter the transaction ID from your payment SMS."
       : !/^\+?[0-9\s()-]{7,20}$/.test(phone) ? "Enter the phone number you paid from." : "";
     $("form-error").textContent = problem;
     if (problem) return;
@@ -214,7 +237,7 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     button.disabled = false; button.textContent = "✅ I have paid – activate my subscription";
     if (error) {
       const message = String(error.message || "");
-      $("form-error").textContent = /transaction ID|phone number|plan|already|waiting/i.test(message) ? message : "Something went wrong. Check your connection and try again.";
+      $("form-error").textContent = /transaction ID|phone number|plan|already|waiting|country/i.test(message) ? message : "Something went wrong. Check your connection and try again.";
       return;
     }
     form.reset();

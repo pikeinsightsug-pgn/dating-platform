@@ -85,8 +85,8 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
       <p id="free-note" class="free-note hidden" role="status"></p>
       <div id="paywall" class="paywall hidden" role="note">
         <strong>💌 Subscribe to send messages</strong>
-        <p>You can read every message for free. To reply and start chats, choose a plan and pay with Orange Money.</p>
-        <div class="plans"><span>P10 · 7 days</span><span>P30 · 30 days</span></div>
+        <p>You can read every message for free. To reply and start chats, choose a plan and pay with <span id="pay-method">Orange Money</span>.</p>
+        <div class="plans"><span id="plan-weekly">P10 · 7 days</span><span id="plan-monthly">P30 · 30 days</span></div>
         <a href="upgrade.html">Subscribe now →</a>
       </div>
       <form id="compose" class="compose hidden">
@@ -125,6 +125,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
   // stays free. The database enforces it (supabase/member_subscriptions.sql).
   let mustPay = false;
   let freeLeft = 0; // free messages left before a subscription is needed (0 when not relevant)
+  let weeklyPrice = "P10", monthlyPrice = "P30";
   const paywall = document.getElementById("paywall");
   const freeNote = document.getElementById("free-note");
   // Writing to the official founder account is always free, so its chat never shows the paywall.
@@ -133,7 +134,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     const on = Boolean(active) && !mustPay && freeLeft > 0 && !officialIds.has(active.id);
     freeNote.classList.toggle("hidden", !on);
     if (on) {
-      freeNote.textContent = "🎁 " + freeLeft + " free message" + (freeLeft === 1 ? "" : "s") + " left. Then subscribe from P10 a week. ";
+      freeNote.textContent = "🎁 " + freeLeft + " free message" + (freeLeft === 1 ? "" : "s") + " left. Then subscribe from " + weeklyPrice + " a week. ";
       const link = document.createElement("a"); link.href = "upgrade.html"; link.textContent = "See plans";
       freeNote.append(link);
     }
@@ -151,6 +152,14 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     if (error || !data || !data[0]) return;
     const me = data[0], now = Date.now();
     mustPay = Boolean(me.must_pay);
+    // Prices and service for the member's country (Botswana's are shown until this loads).
+    if (me.pay_country) {
+      const money = v => (me.pay_symbol || "") + (Number(v) % 1 ? Number(v).toFixed(2) : String(Number(v)));
+      weeklyPrice = money(me.price_weekly); monthlyPrice = money(me.price_monthly);
+      document.getElementById("plan-weekly").textContent = weeklyPrice + " · 7 days";
+      document.getElementById("plan-monthly").textContent = monthlyPrice + " · 30 days";
+      document.getElementById("pay-method").textContent = me.pay_method || "mobile money";
+    }
     const covered = (me.paid_until && new Date(me.paid_until).getTime() > now) || (me.free_until && new Date(me.free_until).getTime() > now);
     freeLeft = me.pays_for_messages && !covered ? Number(me.free_messages_left) || 0 : 0;
   }
@@ -172,7 +181,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     if (window.FYP.isMissingFunction(error)) return "Private messaging is not switched on yet. The administrator needs to apply supabase/discovery_messaging_safety.sql.";
     const message = String((error && error.message) || "");
     if (/too quickly|too many|for your safety|new members can start|personal message/i.test(message)) return message;
-    if (error && error.code === "PK402") return "Subscribe to send messages: P10 for 7 days or P30 for 30 days.";
+    if (error && error.code === "PK402") return "Subscribe to send messages: " + weeklyPrice + " for 7 days or " + monthlyPrice + " for 30 days.";
     if (/cannot receive messages/i.test(message)) return "This member cannot receive messages.";
     return "Something went wrong. Check your connection and try again.";
   }

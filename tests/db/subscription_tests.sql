@@ -132,3 +132,38 @@ drop trigger require_message_subscription on member_messages;
 select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000001', true); set local role authenticated;
 select t_assert((select count(*) = 1 from send_member_message(current_setting('t.naledi')::uuid, 'Free again')), 'SUBSCRIPTIONS: the documented undo makes messaging free again');
 rollback;
+
+-- Zimbabwe: everyone pays (women and men), $1 / 7 days or $2 / 30 days by EcoCash ---------------
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
+ ('5b5b5b5b-0000-4000-8000-000000000011', 'zw-rudo@test.invalid', now(), '{"profile_type":"member_registration","first_name":"Rudo","age":27,"gender":"Woman","location":"Zimbabwe","city":"Harare","relationship_goal":"Marriage","bio":"x"}'),
+ ('5b5b5b5b-0000-4000-8000-000000000012', 'zw-tafadzwa@test.invalid', now(), '{"profile_type":"member_registration","first_name":"Tafadzwa","age":32,"gender":"Man","location":"Zimbabwe","city":"Bulawayo","relationship_goal":"Marriage","bio":"x"}');
+update members set approved = true, created_at = now() - interval '10 days' where user_id::text in ('5b5b5b5b-0000-4000-8000-000000000011', '5b5b5b5b-0000-4000-8000-000000000012');
+select set_config('t.rudo', (select id::text from members where user_id = '5b5b5b5b-0000-4000-8000-000000000011'), false),
+       set_config('t.tafadzwa', (select id::text from members where user_id = '5b5b5b5b-0000-4000-8000-000000000012'), false);
+select t_assert((select pk_settings.value ? 'Zimbabwe' from pk_settings where key = 'payment_countries'), 'ZIMBABWE: is a payment country');
+select t_assert((select bool_and(pays_for_messages and free_until is null) from members where id in (current_setting('t.rudo')::uuid, current_setting('t.tafadzwa')::uuid)),
+  'ZIMBABWE: women and men both pay, with no free days');
+
+begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000011', true); set local role authenticated;
+select t_assert((select pay_country = 'Zimbabwe' and pay_symbol = '$' and price_weekly = 1 and price_monthly = 2 and price_premium is null
+                    and pay_method = 'EcoCash' and payee_name = 'Ernest Mutambashora' and payee_number = '+263 77 257 0410'
+                    and free_messages_left = 3 and not premium_available from my_subscription()),
+  'ZIMBABWE: she sees $1 / $2 by EcoCash to Ernest Mutambashora, 3 free messages, no separate Premium');
+select send_member_message(current_setting('t.tafadzwa')::uuid, m) from unnest(array['Hi Tafadzwa', 'How is Bulawayo?', 'Nice to meet you']) m;
+select t_denied('select send_member_message(''' || current_setting('t.tafadzwa') || '''::uuid, ''Hello again'')', 'ZIMBABWE: after 3 free messages a woman must subscribe too');
+select t_denied('select submit_member_payment(''premium'', ''MP241206.1200.Z00001'', ''0772000001'')', 'ZIMBABWE: there is no separate Premium plan');
+select set_config('t.zpay', submit_member_payment('weekly', 'MP241206.1200.Z00002', '+263 77 200 0001')::text, false);
+commit;
+select t_assert((select amount = 1 and currency = 'USD' and country = 'Zimbabwe' and amount_pula is null from member_payments where reference = 'MP241206.1200.Z00002'),
+  'ZIMBABWE: the payment is $1 in US dollars, marked Zimbabwe');
+begin; set local role service_role;
+select pk_confirm_member_payment(current_setting('t.zpay')::uuid);
+commit;
+begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000011', true); set local role authenticated;
+select t_assert((select count(*) = 1 from send_member_message(current_setting('t.tafadzwa')::uuid, 'Back again!')), 'ZIMBABWE: after confirmation she can send messages');
+select t_assert((select is_premium from my_subscription()), 'ZIMBABWE: the subscription includes Premium');
+commit;
+select t_assert(not pk_premium_locked(current_setting('t.tafadzwa')::uuid), 'ZIMBABWE: who liked you is never locked in Zimbabwe');
+select t_assert((select amount = 10 and currency = 'BWP' and country = 'Botswana' from member_payments where reference = 'PP241128.1234.A00001'), 'BOTSWANA: earlier payments keep their amount, now with currency and country');
+select t_assert((select (value -> 'Botswana') is not null and (value -> 'Zimbabwe') is not null and not exists (select 1 from pk_settings where key = 'payment_helpers')
+                 from pk_settings where key = 'payment_helper_countries'), 'HELPERS: helpers are kept per country');

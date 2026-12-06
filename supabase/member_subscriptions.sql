@@ -1,4 +1,4 @@
--- Paid messaging for men, by Orange Money (Botswana).
+-- Paid messaging, by mobile money: Botswana (men, Orange Money) and Zimbabwe (everyone, EcoCash).
 --
 -- The owner's rules:
 --   * Joining, a profile, browsing and reading messages stay free for everyone.
@@ -11,13 +11,17 @@
 --   * Every man who pays can send his first 3 messages free (pk_settings 'free_messages').
 --     Messages to the official founder account (for example replying to the welcome message,
 --     or asking for help) are always free and never use up the free messages.
---   * Premium (P20 for 30 days) for members in the payment countries: shown first in Discover,
+--   * Each payment country has its own plan (pk_settings 'payment_plans'): who pays, prices,
+--     currency, mobile-money service and the person paid. Botswana: men pay P10 / 7 days or
+--     P30 / 30 days by Orange Money. Zimbabwe: everyone (women and men) pays $1 / 7 days or
+--     $2 / 30 days by EcoCash, after the same 3 free messages, with Premium included.
+--   * Premium (P20 for 30 days) for members in the Premium countries (Botswana): shown first in Discover,
 --     see who liked you, and a crown badge (the rest is in supabase/premium.sql). Men with an
 --     active messaging subscription have Premium included.
 --
--- How a payment works: the member sends money with Orange Money to the number on the
--- website's Upgrade page, then types the Orange Money transaction ID there. The owner checks
--- it on the Orange Money phone and presses "Confirm" in the owner console. Nothing is charged
+-- How a payment works: the member sends money by mobile money to the number on the
+-- website's Subscribe page, then types the transaction ID there. The owner (or that country's
+-- payment helper) checks it on the receiving phone and presses "Confirm". Nothing is charged
 -- automatically and no card details are ever collected.
 --
 -- Safety of the rules:
@@ -57,6 +61,17 @@ alter table public.pk_settings enable row level security;
 revoke all on public.pk_settings from public, anon, authenticated;
 insert into public.pk_settings (key, value) values ('payment_countries', '["Botswana"]'::jsonb)
   on conflict (key) do nothing;
+-- Plans per country. Prices in the country's currency; "premium" null = no separate Premium
+-- (it comes with the subscription). The owner can edit this setting later with SQL.
+insert into public.pk_settings (key, value) values ('payment_plans', '{
+  "Botswana": {"who": "men", "currency": "BWP", "symbol": "P", "weekly": 10, "monthly": 30, "premium": 20,
+               "method": "Orange Money", "payee_name": "Oteng Kgomanyane", "payee_number": "72 650 984"},
+  "Zimbabwe": {"who": "everyone", "currency": "USD", "symbol": "$", "weekly": 1, "monthly": 2, "premium": null,
+               "method": "EcoCash", "payee_name": "Ernest Mutambashora", "payee_number": "+263 77 257 0410"}
+}'::jsonb) on conflict (key) do nothing;
+-- Countries where Premium extras can be bought and "who liked you" is Premium-only.
+insert into public.pk_settings (key, value) values ('premium_countries', '["Botswana"]'::jsonb)
+  on conflict (key) do nothing;
 
 alter table public.members add column if not exists founding_member boolean not null default false;
 alter table public.members add column if not exists pays_for_messages boolean not null default false;
@@ -74,6 +89,31 @@ as $$
 $$;
 revoke all on function public.pk_payment_country(text) from public, anon, authenticated;
 
+-- The plan for a member's country (null when payments are not taken there).
+create or replace function public.pk_payment_plan(p_location text)
+returns jsonb language sql stable security definer set search_path = ''
+as $$
+  select case when public.pk_payment_country(p_location)
+              then (select s.value -> coalesce(p_location, '') from public.pk_settings s where s.key = 'payment_plans') end
+$$;
+revoke all on function public.pk_payment_plan(text) from public, anon, authenticated;
+
+-- Who pays to send messages: in a payment country, men, or everyone where the plan says so.
+create or replace function public.pk_pays_for(p_gender text, p_location text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select public.pk_payment_country(p_location)
+     and (coalesce(public.pk_payment_plan(p_location) ->> 'who', 'men') = 'everyone' or p_gender = 'Man')
+$$;
+revoke all on function public.pk_pays_for(text, text) from public, anon, authenticated;
+
+create or replace function public.pk_premium_country(p_location text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select coalesce((select s.value ? coalesce(p_location, '') from public.pk_settings s where s.key = 'premium_countries'), false)
+$$;
+revoke all on function public.pk_premium_country(text) from public, anon, authenticated;
+
 -- Founding status and "pays for messages" for new profiles; members cannot set them.
 create or replace function public.pk_member_billing_on_insert()
 returns trigger language plpgsql security definer set search_path = ''
@@ -83,7 +123,7 @@ begin
   new.founding_member := false;
   new.paid_until := null;
   new.free_until := null;
-  new.pays_for_messages := new.gender = 'Man' and public.pk_payment_country(new.location);
+  new.pays_for_messages := public.pk_pays_for(new.gender, new.location);
   return new;
 end;
 $$;
@@ -99,7 +139,7 @@ returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
   if not new.pays_for_messages
-     and new.gender = 'Man' and public.pk_payment_country(new.location)
+     and public.pk_pays_for(new.gender, new.location)
      and (new.gender is distinct from old.gender or new.location is distinct from old.location) then
     new.pays_for_messages := true;
   end if;
@@ -116,7 +156,7 @@ do $first_apply$
 begin
   if not exists (select 1 from public.pk_settings where key = 'payments_started_at') then
     update public.members set pays_for_messages = true
-    where gender = 'Man' and public.pk_payment_country(location);
+    where public.pk_pays_for(gender, location);
     update public.members set free_until = now() + interval '7 days'
     where free_until is null;
     insert into public.pk_settings (key, value) values ('payments_started_at', to_jsonb(now()));
@@ -139,6 +179,20 @@ begin
   end if;
 end;
 $founding_men_pay$;
+
+-- Zimbabwe (December 2026): added to the payment countries once. Everyone there, women and men,
+-- pays to send messages after their 3 free messages; no extra free days (the owner's choice).
+do $zimbabwe$
+begin
+  if not exists (select 1 from public.pk_settings where key = 'zimbabwe_payments_started_at') then
+    update public.pk_settings set value = value || '["Zimbabwe"]'::jsonb, updated_at = now()
+     where key = 'payment_countries' and not (value ? 'Zimbabwe') and not (value ? '*');
+    update public.members set pays_for_messages = true
+     where not pays_for_messages and location = 'Zimbabwe' and public.pk_pays_for(gender, location);
+    insert into public.pk_settings (key, value) values ('zimbabwe_payments_started_at', to_jsonb(now()));
+  end if;
+end;
+$zimbabwe$;
 
 -- Every man who pays can first send a few messages free (3 unless the owner changes
 -- pk_settings 'free_messages'), so he can see that women reply before he subscribes.
@@ -180,7 +234,7 @@ begin
     return new;
   end if;
   if public.pk_must_pay(new.sender_member_id) then
-    raise exception 'Subscribe to send messages: P10 for 7 days or P30 for 30 days. Open the Upgrade page to pay with Orange Money.'
+    raise exception 'Subscribe to send messages. Open the Subscribe page to choose a weekly or monthly plan.'
       using errcode = 'PK402';
   end if;
   return new;
@@ -196,7 +250,10 @@ create table if not exists public.member_payments (
   id uuid primary key default gen_random_uuid(),
   member_id uuid not null references public.members(id) on delete cascade,
   plan text not null check (plan in ('weekly', 'monthly', 'premium')),
-  amount_pula integer not null check (amount_pula in (10, 30, 20)),
+  amount_pula integer,
+  amount numeric(10, 2),
+  currency text,
+  country text,
   reference text not null check (length(reference) between 4 and 40),
   payer_phone text not null check (payer_phone ~ '^\+?[0-9]{7,15}$'),
   status text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected')),
@@ -208,7 +265,13 @@ create table if not exists public.member_payments (
 alter table public.member_payments drop constraint if exists member_payments_plan_check;
 alter table public.member_payments add constraint member_payments_plan_check check (plan in ('weekly', 'monthly', 'premium'));
 alter table public.member_payments drop constraint if exists member_payments_amount_pula_check;
-alter table public.member_payments add constraint member_payments_amount_pula_check check (amount_pula in (10, 30, 20));
+-- Amounts in any country's currency (amount_pula is kept for Botswana payments made earlier).
+alter table public.member_payments add column if not exists amount numeric(10, 2);
+alter table public.member_payments add column if not exists currency text;
+alter table public.member_payments add column if not exists country text;
+alter table public.member_payments alter column amount_pula drop not null;
+update public.member_payments set amount = amount_pula, currency = 'BWP', country = 'Botswana'
+ where amount is null and amount_pula is not null;
 create unique index if not exists member_payments_reference_key on public.member_payments (upper(reference));
 create index if not exists member_payments_member_idx on public.member_payments (member_id, created_at desc);
 alter table public.member_payments enable row level security;
@@ -230,6 +293,9 @@ returns uuid language plpgsql volatile security definer set search_path = ''
 as $$
 declare
   me uuid := public.current_member_id();
+  my_location text := (select m.location from public.members m where m.id = public.current_member_id());
+  plan jsonb := public.pk_payment_plan(my_location);
+  price numeric;
   ref text := upper(regexp_replace(coalesce(p_reference, ''), '\s+', '', 'g'));
   phone text := regexp_replace(coalesce(p_payer_phone, ''), '[\s()-]+', '', 'g');
   new_id uuid;
@@ -237,11 +303,18 @@ begin
   if me is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
+  if plan is null then
+    raise exception 'Payments are not available in your country yet.' using errcode = '22023';
+  end if;
   if p_plan not in ('weekly', 'monthly', 'premium') then
-    raise exception 'Choose the weekly (P10), monthly (P30) or Premium (P20) plan.' using errcode = '22023';
+    raise exception 'Choose the weekly or monthly plan.' using errcode = '22023';
+  end if;
+  price := nullif(plan ->> p_plan, '')::numeric;
+  if price is null then
+    raise exception 'That plan is not available in your country.' using errcode = '22023';
   end if;
   if ref !~ '^[A-Z0-9.\-]{4,40}$' then
-    raise exception 'Enter the transaction ID from your Orange Money confirmation SMS.' using errcode = '22023';
+    raise exception 'Enter the transaction ID from your payment confirmation SMS.' using errcode = '22023';
   end if;
   if phone !~ '^\+?[0-9]{7,15}$' then
     raise exception 'Enter the phone number you paid from.' using errcode = '22023';
@@ -252,8 +325,8 @@ begin
   if exists (select 1 from public.member_payments p where upper(p.reference) = ref) then
     raise exception 'This transaction ID has already been submitted.' using errcode = '23505';
   end if;
-  insert into public.member_payments (member_id, plan, amount_pula, reference, payer_phone)
-  values (me, p_plan, case p_plan when 'weekly' then 10 when 'premium' then 20 else 30 end, ref, phone)
+  insert into public.member_payments (member_id, plan, amount_pula, amount, currency, country, reference, payer_phone)
+  values (me, p_plan, case when plan ->> 'currency' = 'BWP' then price::integer end, price, plan ->> 'currency', my_location, ref, phone)
   returning id into new_id;
   return new_id;
 end;
@@ -284,7 +357,7 @@ returns boolean language sql stable security definer set search_path = ''
 as $$
   select coalesce((
     select now() >= coalesce((select (s.value #>> '{}')::timestamptz from public.pk_settings s where s.key = 'premium_from'), 'infinity')
-       and public.pk_payment_country(m.location)
+       and public.pk_premium_country(m.location)
        and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
        and not public.pk_is_premium(m.id)
     from public.members m where m.id = p_member_id), false)
@@ -297,7 +370,9 @@ create or replace function public.my_subscription()
 returns table (must_pay boolean, pays_for_messages boolean,
                paid_until timestamptz, free_until timestamptz, pending_payments integer,
                free_messages_left integer, is_premium boolean, premium_until timestamptz,
-               premium_available boolean, premium_from timestamptz)
+               premium_available boolean, premium_from timestamptz,
+               pay_country text, pay_symbol text, price_weekly numeric, price_monthly numeric,
+               price_premium numeric, pay_method text, payee_name text, payee_number text)
 language sql stable security definer set search_path = ''
 as $$
   select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
@@ -306,8 +381,17 @@ as $$
          (select count(*)::integer from public.member_payments p where p.member_id = m.id and p.status = 'pending'),
          public.pk_free_messages_left(m.id),
          public.pk_is_premium(m.id), m.premium_until,
-         public.pk_payment_country(m.location) and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false),
-         (select (s.value #>> '{}')::timestamptz from public.pk_settings s where s.key = 'premium_from')
+         public.pk_premium_country(m.location) and nullif(public.pk_payment_plan(m.location) ->> 'premium', '') is not null
+           and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false),
+         (select (s.value #>> '{}')::timestamptz from public.pk_settings s where s.key = 'premium_from'),
+         case when public.pk_payment_plan(m.location) is not null then m.location end,
+         public.pk_payment_plan(m.location) ->> 'symbol',
+         nullif(public.pk_payment_plan(m.location) ->> 'weekly', '')::numeric,
+         nullif(public.pk_payment_plan(m.location) ->> 'monthly', '')::numeric,
+         nullif(public.pk_payment_plan(m.location) ->> 'premium', '')::numeric,
+         public.pk_payment_plan(m.location) ->> 'method',
+         public.pk_payment_plan(m.location) ->> 'payee_name',
+         public.pk_payment_plan(m.location) ->> 'payee_number'
   from public.members m where m.id = public.current_member_id()
 $$;
 revoke all on function public.my_subscription() from public, anon;
@@ -365,13 +449,24 @@ grant execute on function public.pk_reject_member_payment(uuid, text) to service
 grant select on public.member_payments to service_role;
 grant select, update on public.pk_settings to service_role;
 
+-- Payment helpers per country. The helper named earlier for all payments (Oteng, Orange Money
+-- in Botswana) becomes the Botswana helper, so she sees only Botswana payments. Runs once.
+do $helpers$
+begin
+  if not exists (select 1 from public.pk_settings where key = 'payment_helper_countries') then
+    insert into public.pk_settings (key, value)
+    select 'payment_helper_countries', jsonb_build_object('Botswana', coalesce(
+      (select s.value from public.pk_settings s where s.key = 'payment_helpers'), '[]'::jsonb), 'Zimbabwe', '[]'::jsonb);
+    delete from public.pk_settings where key = 'payment_helpers';
+  end if;
+end;
+$helpers$;
+
 commit;
 
--- To ask men in more countries to pay once you can take payments there (example):
---   update public.pk_settings set value = '["Botswana","Zambia"]' where key = 'payment_countries';
---   update public.members set pays_for_messages = true
---   where gender = 'Man' and public.pk_payment_country(location);
--- New members who join after that are covered automatically. ["*"] means every country.
+-- To take payments in another country, add its plan to 'payment_plans' and its name to
+-- 'payment_countries', then mark who pays (new members are covered automatically):
+--   update public.members set pays_for_messages = true where public.pk_pays_for(gender, location);
 
 -- Payment helpers: people (for example the holder of the Orange Money phone) who may confirm
 -- or reject payments on pkconnectonline.com/admin/payments.html, and nothing else. They sign
@@ -379,3 +474,6 @@ commit;
 --   insert into public.pk_settings (key, value) values ('payment_helpers', '["helper@example.com"]')
 --   on conflict (key) do update set value = excluded.value, updated_at = now();
 -- To remove all helpers:  delete from public.pk_settings where key = 'payment_helpers';
+-- Helpers for ONE country see and confirm only that country's payments:
+--   update public.pk_settings set value = jsonb_set(value, '{Zimbabwe}', '["ernest@example.com"]')
+--   where key = 'payment_helper_countries';
