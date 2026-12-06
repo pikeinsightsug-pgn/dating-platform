@@ -820,6 +820,8 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     ownId = profile.id;
     window.FYP.showSignedIn(profile, data.session.user);
     window.FYP.startUnreadAlerts(db, profile);
+    // New members add a photo before meeting people (supabase/photo_required.sql).
+    if (profile.approved === true && await window.FYP.photoGate(db, profile)) return;
     // A new member's first visit (however they arrived: straight after joining, or after
     // confirming their email and logging in) opens with a welcome that tells them to say hello.
     const hello = helloWords(profile);

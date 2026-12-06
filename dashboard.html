@@ -357,6 +357,13 @@ button:disabled{opacity:.6;cursor:wait}.secondary{background:#fff;color:#b32663;
       if (oldPath && oldPath !== path && oldPath.startsWith(user.id + "/"))
         await db.storage.from("profile-photos").remove([oldPath]);
       photoMessage("Your profile photo has been saved.");
+      // Sent here by "Add your photo to start": now they can meet people.
+      if (new URLSearchParams(location.search).get("photo") === "required") {
+        const next = document.createElement("a"); next.className = "btn"; next.href = "discover.html";
+        next.id = "photo-next"; next.textContent = "❤️ Start meeting people";
+        next.style.cssText = "display:inline-block;margin-top:10px";
+        photoStatus.append(document.createElement("br"), next);
+      }
     };
     try {
       await window.FYP.withTimeout(save(), PHOTO_OPERATION_TIMEOUT_MS);

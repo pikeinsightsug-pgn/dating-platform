@@ -657,12 +657,48 @@ a.has-unread{background:#d81b60!important;color:#fff!important;border-color:#d81
     return /only approved adult members/i.test(String((error && error.message) || ""));
   }
 
+  // New members add a profile photo before using Discover and Messages
+  // (supabase/photo_required.sql). Shows a friendly screen in place of the page and returns
+  // true when the photo is still needed; returns false when it is not (or the rule is off).
+  async function photoGate(db, profile) {
+    if (!profile || profile.profile_photo_url || profile.is_official === true) return false;
+    let needed = false;
+    try {
+      const { data, error } = await db.rpc("my_photo_required");
+      needed = !error && data === true;
+    } catch (error) { needed = false; }
+    if (!needed || typeof document === "undefined") return needed;
+    const main = document.querySelector("main") || document.body;
+    Array.from(main.children).forEach(el => {
+      if (!el.matches("header, .top, #signed-in, .signed-in")) el.classList.add("hidden");
+    });
+    const name = String(profile.first_name || "").split(/\s/)[0];
+    const gate = document.createElement("section");
+    gate.className = "photo-gate"; gate.setAttribute("role", "region"); gate.setAttribute("aria-label", "Add your photo");
+    gate.style.cssText = "margin:22px auto;max-width:520px;padding:26px 22px;border-radius:24px;background:#fff;border:1px solid #f3c6d8;box-shadow:0 14px 34px #8f1e5118;text-align:center";
+    const icon = document.createElement("div"); icon.textContent = "📸"; icon.style.cssText = "font-size:54px;line-height:1";
+    const title = document.createElement("h1"); title.textContent = "Add your photo to start" + (name ? ", " + name : "");
+    title.style.cssText = "margin:10px 0 8px;font-size:26px;color:#a0124b";
+    const text = document.createElement("p");
+    text.textContent = "To keep P.K CONNECT genuine, every new member adds a clear photo of themselves before meeting people. Your photo is private: only signed-in members can see it.";
+    text.style.cssText = "margin:0 0 10px;color:#4a3640;line-height:1.5";
+    const tips = document.createElement("p");
+    tips.textContent = "✅ Your own face, clear and smiling   ❌ No logos, flowers, cartoons or other people";
+    tips.style.cssText = "margin:0 0 18px;font-size:14px;color:#6b5560;line-height:1.5";
+    const go = document.createElement("a"); go.className = "btn"; go.href = "dashboard.html?photo=required#photo-title";
+    go.textContent = "📸 Add my photo";
+    go.style.cssText = "display:inline-block;padding:14px 26px;border-radius:999px;background:#b32663;color:#fff;font-weight:800;text-decoration:none;font-size:17px";
+    gate.append(icon, title, text, tips, go);
+    main.append(gate);
+    return true;
+  }
+
   const api = {
     SUPABASE_URL, CONTACT_EMAIL, SUPABASE_PUBLISHABLE_KEY, PHOTO_TYPES, PHOTO_MAX_BYTES, GENDERS, COUNTRIES, GOALS,
     GOAL_LABELS, SEEKING, boundedFetch, createClient, profileFromMetadata, readOwnProfile, ensureOwnProfile,
     saveOwnProfile, isMissingColumn, canUseMemberFeatures, destinationFor, showSignedIn,
     authErrorMessage, photoTypeOf, preparePhoto, decodeImage, randomId, withTimeout, signedPhotoUrls, isMissingFunction, isNotApproved,
-    listOfficialAccounts, forgetPhotoUrls, isReservedName, officialBadge, OFFICIAL_LABEL, fillCountrySelect, countryFromTimeZone, starterBio, startUnreadAlerts, refreshUnread, resetUnreadBanner
+    listOfficialAccounts, forgetPhotoUrls, isReservedName, officialBadge, OFFICIAL_LABEL, fillCountrySelect, countryFromTimeZone, starterBio, startUnreadAlerts, refreshUnread, resetUnreadBanner, photoGate
   };
   root.FYP = api;
   if (typeof module === "object" && module.exports) module.exports = api;
