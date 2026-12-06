@@ -5,7 +5,7 @@ import { growthStats, nudgeStats } from "../_shared/growth-stats.js";
 
 // Bump when this function changes; the owner console compares it with the version it expects,
 // so the owner can see whether the deployed function is current without opening Supabase.
-const FUNCTION_VERSION = "2026-12-06b";
+const FUNCTION_VERSION = "2026-12-06c";
 
 // Lists are read in pages so the console keeps showing everyone as the community grows
 // (a single request returns at most 1000 rows). `page` builds the query for one range.
@@ -381,7 +381,51 @@ Deno.serve(async (req: Request) => {
     // Helpers see only what they need to match a payment: first name, plan, ID, phone, time.
     const payments = isOwner ? (data || []) : (data || []).filter(p => helperMay(p.country)).map(p => ({ ...p,
       member: p.member ? { first_name: (p.member as { first_name?: string }).first_name } : null }));
-    return json({ function_version: FUNCTION_VERSION, role: isOwner ? "owner" : "payment_helper", payments });
+    if (!isOwner) return json({ function_version: FUNCTION_VERSION, role: "payment_helper", payments });
+
+    // Owner only: money received per country (all time, last 7 and 30 days), payments waiting
+    // or rejected, and members subscribed right now.
+    const { data: allPayments } = await readAllRows<Record<string, unknown>>((from, to) => db.from("member_payments")
+      .select("amount, amount_pula, currency, country, status, decided_at").range(from, to));
+    const { data: subscribers } = await readAllRows<Record<string, unknown>>((from, to) => db.from("members")
+      .select("location, paid_until, premium_until").range(from, to));
+    const now = Date.now(), day = 86400000;
+    type CountryTotals = { country: string; currency: string; received: number; last_7_days: number; last_30_days: number;
+      confirmed: number; waiting: number; rejected: number; subscribed_now: number; premium_only_now: number };
+    const byCountry = new Map<string, CountryTotals>();
+    const entry = (country: string, currency: string): CountryTotals => {
+      const key = country + "|" + currency;
+      let totals = byCountry.get(key);
+      if (!totals) {
+        totals = { country, currency, received: 0, last_7_days: 0, last_30_days: 0,
+          confirmed: 0, waiting: 0, rejected: 0, subscribed_now: 0, premium_only_now: 0 };
+        byCountry.set(key, totals);
+      }
+      return totals;
+    };
+    for (const p of allPayments || []) {
+      const country = String(p.country || "Botswana"), currency = String(p.currency || "BWP");
+      const e = entry(country, currency);
+      const amount = Number(p.amount ?? p.amount_pula ?? 0);
+      if (p.status === "confirmed") {
+        e.confirmed += 1; e.received += amount;
+        const decided = p.decided_at ? Date.parse(String(p.decided_at)) : 0;
+        if (decided > now - 7 * day) e.last_7_days += amount;
+        if (decided > now - 30 * day) e.last_30_days += amount;
+      } else if (p.status === "pending") e.waiting += 1;
+      else if (p.status === "rejected") e.rejected += 1;
+    }
+    const currencyOf = new Map<string, string>([...byCountry.values()].map(v => [v.country, v.currency]));
+    for (const m of subscribers || []) {
+      const paid = m.paid_until && Date.parse(String(m.paid_until)) > now;
+      const premium = m.premium_until && Date.parse(String(m.premium_until)) > now;
+      if (!paid && !premium) continue;
+      const country = String(m.location || "Unknown");
+      const e = entry(country, currencyOf.get(country) || (country === "Zimbabwe" ? "USD" : "BWP"));
+      if (paid) e.subscribed_now += 1; else e.premium_only_now += 1;
+    }
+    return json({ function_version: FUNCTION_VERSION, role: "owner", payments,
+      summary: [...byCountry.values()].sort((a, b) => a.country.localeCompare(b.country)) });
   }
 
   if (body.action === "confirm_payment" || body.action === "reject_payment") {
