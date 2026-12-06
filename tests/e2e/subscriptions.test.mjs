@@ -99,6 +99,13 @@ test("men in Botswana subscribe to send messages", async (t) => {
     const { paid_until } = (await env.sql("select paid_until from public.members where first_name = 'Kgosi'")).rows[0];
     const days = (new Date(paid_until) - Date.now()) / 86400000;
     assert.ok(days > 6.9 && days <= 7.01, "7 days of messaging");
+    // The owner's totals above the payments.
+    await owner.waitForFunction(() => /1 confirmed payment/.test(document.getElementById("pay-summary").textContent));
+    const summary = await owner.textContent("#pay-summary");
+    assert.match(summary, /🇧🇼 Botswana\s*P10\s*received in total \(1 confirmed payment\)/);
+    assert.match(summary, /Last 7 daysP10/);
+    assert.match(summary, /Subscribed now1/);
+    assert.match(summary, /Waiting to confirm0/);
   });
 
   await t.test("Oteng, a payment helper, confirms payments on her own page and can do nothing else", async () => {
