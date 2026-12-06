@@ -36,8 +36,8 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
 <body>
 <main class="wrap">
   <div class="brand">P.K <span>CONNECT</span> ❤️</div>
-  <h1>💳 Orange Money payments</h1>
-  <p class="muted">For confirming members' subscription payments. Check every transaction ID on the Orange Money phone before you confirm.</p>
+  <h1>💳 Mobile money payments</h1>
+  <p class="muted">For confirming members' subscription payments. Check every transaction ID on the phone that received the money (Orange Money or EcoCash) before you confirm.</p>
 
   <section id="install" class="panel install hidden" aria-labelledby="install-title">
     <h2 id="install-title" style="margin:0 0 6px;font-size:18px">📲 Put this on your phone</h2>
@@ -84,7 +84,9 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
     if (!res.ok) throw Error(body.error || "Something went wrong. Try again.");
     return body;
   }
-  const plan = p => ({ weekly: "P10 · 7 days", monthly: "P30 · 30 days", premium: "👑 Premium · P20 · 30 days" })[p.plan] || p.plan;
+  const money = p => p.amount != null ? ({ BWP: "P", USD: "$" }[p.currency] || (p.currency ? p.currency + " " : "")) + (Number(p.amount) % 1 ? Number(p.amount).toFixed(2) : Number(p.amount))
+    : ({ weekly: "P10", monthly: "P30", premium: "P20" })[p.plan];
+  const plan = p => (p.plan === "premium" ? "👑 Premium · " : "") + money(p) + " · " + (p.plan === "weekly" ? "7 days" : "30 days");
   const when = v => new Date(v).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
 
@@ -118,9 +120,9 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
     const name = (p.member && p.member.first_name) || "this member";
     let note = "";
     if (action === "confirm_payment") {
-      if (!confirm("Confirm " + plan(p) + " for " + name + "?\n\nOnly confirm if transaction " + p.reference + " is on the Orange Money phone.")) return;
+      if (!confirm("Confirm " + plan(p) + " for " + name + "?\n\nOnly confirm if transaction " + p.reference + " is on the receiving phone.")) return;
     } else {
-      note = prompt("Mark as not found? The member will see this note:", "Transaction not found on the Orange Money phone");
+      note = prompt("Mark as not found? The member will see this note:", "Transaction not found on the receiving phone");
       if (note === null) return;
     }
     button.disabled = true;

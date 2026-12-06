@@ -71,7 +71,7 @@ test("Premium in Botswana", async (t) => {
     await kabelo.waitForSelector("#dialog-premium:not(.hidden)");
   });
 
-  await t.test("members outside Botswana keep who liked you free and are not offered Premium", async () => {
+  await t.test("members outside Botswana keep who liked you free and are not offered separate Premium", async () => {
     const rudo = await env.newPage({ mobile: true });
     await env.login(rudo, "rudo@test.invalid");
     await rudo.waitForURL(/discover\.html/);
@@ -79,7 +79,8 @@ test("Premium in Botswana", async (t) => {
     await rudo.click("#likes-banner button");
     await rudo.waitForFunction(() => /Kabelo/.test(document.getElementById("liked-you").textContent));
     await rudo.goto(env.base + "upgrade.html");
-    await rudo.waitForFunction(() => /free for you/.test(document.getElementById("status").textContent));
-    assert.equal(await rudo.isVisible("#premium"), false);
+    await rudo.waitForFunction(() => /3 more free messages/.test(document.getElementById("status").textContent));
+    assert.equal(await rudo.isVisible("#premium"), false, "no separate Premium in Zimbabwe");
+    assert.equal(await rudo.textContent("#price-weekly"), "$1", "Zimbabwe prices");
   });
 });

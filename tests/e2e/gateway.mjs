@@ -93,6 +93,11 @@ export async function startGateway({ database, host, port: pgPort, user = "postg
       if (!IDENT.test(key)) throw Object.assign(new Error("bad filter"), { code: "PGRST100" });
       const [op, ...rest] = raw.split("."); const value = rest.join(".");
       if (op === "eq") { values.push(value); where.push(`${key} = $${values.length}`); }
+      else if (op === "in" && /^\(.*\)$/.test(value)) {
+        // PostgREST list filter: key=in.(a,b,"c d")
+        const items = value.slice(1, -1).match(/"[^"]*"|[^,]+/g) || [];
+        values.push(items.map(v => v.replace(/^"|"$/g, ""))); where.push(`${key} = any($${values.length})`);
+      }
       else if (op === "is" && value === "null") where.push(`${key} is null`);
       else if (op === "not" && value === "is.null") where.push(`${key} is not null`);
       else throw Object.assign(new Error("unsupported filter " + raw), { code: "PGRST100" });

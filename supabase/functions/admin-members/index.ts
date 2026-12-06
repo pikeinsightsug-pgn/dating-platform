@@ -5,7 +5,7 @@ import { growthStats, nudgeStats } from "../_shared/growth-stats.js";
 
 // Bump when this function changes; the owner console compares it with the version it expects,
 // so the owner can see whether the deployed function is current without opening Supabase.
-const FUNCTION_VERSION = "2026-11-30a";
+const FUNCTION_VERSION = "2026-12-06a";
 
 // Lists are read in pages so the console keeps showing everyone as the community grows
 // (a single request returns at most 1000 rows). `page` builds the query for one range.
@@ -72,16 +72,28 @@ Deno.serve(async (req: Request) => {
   // Payment helpers (for example the person who holds the Orange Money phone) may only list,
   // confirm and reject payments. The owner names them with one SQL line, see
   // supabase/member_subscriptions.sql. Everything else stays owner-only.
+  // A helper may be named for all countries ('payment_helpers') or for some countries only
+  // ('payment_helper_countries', e.g. {"Botswana": [...], "Zimbabwe": [...]}); a country helper
+  // sees and decides only that country's payments.
   const PAYMENT_ACTIONS = ["list_payments", "confirm_payment", "reject_payment"];
+  let helperCountries: Set<string> | "all" = "all";
   if (!isOwner) {
     let helper = false;
     if (PAYMENT_ACTIONS.includes(String(body.action))) {
-      const { data: setting } = await db.from("pk_settings").select("value").eq("key", "payment_helpers").maybeSingle();
-      const helpers = Array.isArray(setting?.value) ? setting.value.map((e: unknown) => String(e).trim().toLowerCase()) : [];
-      helper = helpers.includes(user.email.toLowerCase());
+      const me = user.email.toLowerCase();
+      const emails = (v: unknown) => Array.isArray(v) ? v.map(e => String(e).trim().toLowerCase()) : [];
+      const { data: settings } = await db.from("pk_settings").select("key, value").in("key", ["payment_helpers", "payment_helper_countries"]);
+      const all = (settings || []).find(r => r.key === "payment_helpers");
+      const byCountry = (settings || []).find(r => r.key === "payment_helper_countries");
+      if (all && emails(all.value).includes(me)) helper = true;
+      else if (byCountry && byCountry.value && typeof byCountry.value === "object") {
+        const mine = Object.entries(byCountry.value as Record<string, unknown>).filter(([, list]) => emails(list).includes(me)).map(([c]) => c);
+        if (mine.length) { helper = true; helperCountries = new Set(mine); }
+      }
     }
     if (!helper) return json({ error: "Not authorized for owner actions." }, 403);
   }
+  const helperMay = (country: string | null) => helperCountries === "all" || (country !== null && helperCountries.has(country));
 
   // Short-lived preview links for many photos, signed a few hundred per request. Paths that
   // cannot be signed are simply left out.
@@ -359,21 +371,25 @@ Deno.serve(async (req: Request) => {
     return json({ registration: data });
   }
 
-  // Orange Money payments members reported (supabase/member_subscriptions.sql). The owner
-  // checks each transaction ID on the Orange Money phone, then confirms or rejects it.
+  // Mobile-money payments members reported (supabase/member_subscriptions.sql). The owner or
+  // the country's helper checks each transaction ID on the receiving phone, then decides.
   if (body.action === "list_payments") {
     const { data, error } = await db.from("member_payments")
-      .select("id, plan, amount_pula, reference, payer_phone, status, owner_note, created_at, decided_at, member:member_id(id, first_name, age, gender, location, city, paid_until)")
+      .select("id, plan, amount_pula, amount, currency, country, reference, payer_phone, status, owner_note, created_at, decided_at, member:member_id(id, first_name, age, gender, location, city, paid_until)")
       .order("created_at", { ascending: false }).limit(200);
     if (error) return json({ error: "Payments are not switched on yet. Apply supabase/member_subscriptions.sql first.", detail: error.message }, 500);
     // Helpers see only what they need to match a payment: first name, plan, ID, phone, time.
-    const payments = isOwner ? (data || []) : (data || []).map(p => ({ ...p,
+    const payments = isOwner ? (data || []) : (data || []).filter(p => helperMay(p.country)).map(p => ({ ...p,
       member: p.member ? { first_name: (p.member as { first_name?: string }).first_name } : null }));
     return json({ function_version: FUNCTION_VERSION, role: isOwner ? "owner" : "payment_helper", payments });
   }
 
   if (body.action === "confirm_payment" || body.action === "reject_payment") {
     if (typeof body.payment_id !== "string" || !uuid.test(body.payment_id)) return json({ error: "A valid payment ID is required." }, 400);
+    if (!isOwner) {
+      const { data: pay } = await db.from("member_payments").select("country").eq("id", body.payment_id).maybeSingle();
+      if (!pay || !helperMay(pay.country)) return json({ error: "Not authorized for this payment." }, 403);
+    }
     if (body.action === "confirm_payment") {
       const { data, error } = await db.rpc("pk_confirm_member_payment", { p_payment_id: body.payment_id });
       if (error) return json({ error: error.message || "Could not confirm the payment." }, 409);

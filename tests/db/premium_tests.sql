@@ -52,9 +52,12 @@ begin; select set_config('request.jwt.claim.sub', '6c6c6c6c-0000-4000-8000-00000
 select t_assert((select first_name = 'Kgosi' from list_likes('liked_me')), 'PREMIUM: members outside Botswana keep who liked you free');
 select t_assert((select not premium_available from my_subscription()), 'PREMIUM: and are not offered Premium yet');
 select t_assert((select count(*) = 1 from premium_badges(array[current_setting('t.boitumelo')::uuid, current_setting('t.kgosi')::uuid])), 'PREMIUM: only Premium members get the crown');
-select t_assert((select bool_or(id = current_setting('t.boitumelo')::uuid) from (select id from browse_member_profiles(p_limit => 1)) first_row)
-                or not exists (select 1 from browse_member_profiles(p_limit => 50) b where b.id = current_setting('t.boitumelo')::uuid),
-  'PREMIUM: a Premium member is shown first in Discover');
+select t_assert((with o as (select id, row_number() over () n from browse_member_profiles(p_limit => 50)),
+                       p as (select id from premium_badges((select array_agg(id) from o)))
+                  select exists (select 1 from o where o.id = current_setting('t.boitumelo')::uuid)
+                     and not exists (select 1 from o where o.id not in (select id from p)
+                                     and o.n < (select n from o where o.id = current_setting('t.boitumelo')::uuid))),
+  'PREMIUM: Premium members are shown first in Discover');
 commit;
 
 -- Men with an active messaging subscription have Premium included.

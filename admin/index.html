@@ -80,8 +80,8 @@ input{font:inherit;padding:12px;border:1px solid #e5cbd7;border-radius:10px;widt
 <div class="panel"><div class="row"><h2>Original registrations (Google Form)</h2><button id="legacy-toggle" class="secondary" type="button">Show</button></div>
 <p class="muted">The archived original answers. Linking records which member profile belongs to the person; it never changes, merges or approves the profile. Verify the person first (for example on WhatsApp). Contact details here are private — never share this page.</p>
 <div id="legacy-summary" class="muted">Load registrations to see the archive.</div><div id="legacy" class="hidden"></div></div>
-<div class="panel" id="payments-panel"><div class="row"><h2 id="payments-title">💳 Orange Money payments</h2><button id="payments-refresh" class="secondary" type="button">Refresh</button></div>
-<p class="muted">Check each transaction ID on the Orange Money phone (72 650 984) first. Confirm only payments that really arrived; the member can send messages straight away. Reject anything you cannot find.</p>
+<div class="panel" id="payments-panel"><div class="row"><h2 id="payments-title">💳 Mobile money payments</h2><button id="payments-refresh" class="secondary" type="button">Refresh</button></div>
+<p class="muted">Check each transaction ID on the phone that received it first (Botswana: Orange Money 72 650 984 · Zimbabwe: EcoCash +263 77 257 0410). Confirm only payments that really arrived; the member can send messages straight away. Reject anything you cannot find.</p>
 <div id="payments" class="muted">Load registrations to see payments.</div></div>
 <div class="panel"><div class="row"><h2 id="reports-title">Open member reports</h2></div><div id="reports" class="muted">Load registrations to see reports.</div></div>
 <div class="row"><h2>Member profiles</h2><button id="refresh" class="secondary">Refresh records</button></div><div id="members"></div>
@@ -124,7 +124,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     return data;
   }
   // The admin-members version this console was written for (FUNCTION_VERSION in its index.ts).
-  const EXPECTED_FUNCTION_VERSION = "2026-11-30a";
+  const EXPECTED_FUNCTION_VERSION = "2026-12-06a";
   // A feature whose Edge Function code is not deployed yet must not break the console.
   const notDeployed = error => error && error.unsupported
     ? "This feature needs the latest admin-members Edge Function. Redeploy it (see supabase/ADMIN_APPROVAL_SETUP.md)."
@@ -460,15 +460,18 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     });
   }
 
-  // Orange Money payments (supabase/member_subscriptions.sql): newest waiting ones first.
+  // Mobile money payments (supabase/member_subscriptions.sql): newest waiting ones first.
   async function loadPayments() {
     const data = await invoke("list_payments");
     const root = $("payments"); root.innerHTML = "";
     const payments = data.payments || [];
     const waiting = payments.filter(p => p.status === "pending");
-    $("payments-title").textContent = "💳 Orange Money payments" + (waiting.length ? " (" + waiting.length + " to confirm)" : "");
+    $("payments-title").textContent = "💳 Mobile money payments" + (waiting.length ? " (" + waiting.length + " to confirm)" : "");
     if (!payments.length) { root.textContent = "No payments reported yet."; return; }
-    const plan = p => ({ weekly: "Weekly · P10 · 7 days", monthly: "Monthly · P30 · 30 days", premium: "👑 Premium · P20 · 30 days" })[p.plan] || p.plan;
+    const money = p => p.amount != null ? ({ BWP: "P", USD: "$" }[p.currency] || (p.currency ? p.currency + " " : "")) + (Number(p.amount) % 1 ? Number(p.amount).toFixed(2) : Number(p.amount))
+      : ({ weekly: "P10", monthly: "P30", premium: "P20" })[p.plan];
+    const plan = p => ({ weekly: "Weekly", monthly: "Monthly", premium: "👑 Premium" })[p.plan] + " · " + money(p) + " · "
+      + (p.plan === "weekly" ? "7 days" : "30 days") + (p.country ? " · " + p.country : "");
     [...waiting, ...payments.filter(p => p.status !== "pending").slice(0, 30)].forEach(p => {
       const m = p.member || {};
       const card = el("article", null, "member");
@@ -478,7 +481,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
       if (p.status === "pending") {
         const row = el("div", null, "actions");
         const ok = el("button", "✅ Confirm – money arrived");
-        ok.onclick = () => decidePayment("confirm_payment", p, "Confirm " + plan(p) + " for " + (m.first_name || "this member") + "? Only confirm if transaction " + p.reference + " is on the Orange Money phone.");
+        ok.onclick = () => decidePayment("confirm_payment", p, "Confirm " + plan(p) + " for " + (m.first_name || "this member") + "? Only confirm if transaction " + p.reference + " is on the receiving phone.");
         const no = el("button", "Not found – reject", "secondary");
         no.onclick = () => decidePayment("reject_payment", p, null);
         row.append(ok, no); card.append(row);
@@ -492,7 +495,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     try {
       let note = "";
       if (action === "reject_payment") {
-        note = prompt("Reject this payment? Optional note the member will see (for example: Transaction not found):", "Transaction not found on the Orange Money phone");
+        note = prompt("Reject this payment? Optional note the member will see (for example: Transaction not found):", "Transaction not found on the receiving phone");
         if (note === null) return;
       } else if (!confirm(question)) return;
       say(action === "confirm_payment" ? "Confirming payment…" : "Rejecting payment…");
