@@ -100,8 +100,11 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
       const card = el("article", null, "pay");
       card.append(el("span", plan(p), "amount"));
       card.append(el("h3", (p.member && p.member.first_name) || "Member"));
-      card.append(el("div", "Transaction ID", "muted"), el("div", p.reference, "ref"));
-      card.append(el("div", "Paid from " + p.payer_phone + " · " + when(p.created_at), "muted"));
+      // What to look for in the payment SMS: the amount, the phone it came from and the end of
+      // the transaction ID (members may type only the last 6 characters).
+      card.append(el("div", "Paid from", "muted"), el("div", p.payer_phone, "ref"));
+      card.append(el("div", "Transaction ID " + (p.reference.length <= 8 ? "(last characters)" : ""), "muted"), el("div", p.reference, "ref"));
+      card.append(el("div", "Reported " + when(p.created_at), "muted"));
       const actions = el("div", null, "actions");
       const ok = el("button", "✅ Confirm"); ok.type = "button";
       ok.onclick = () => decide(p, "confirm_payment", ok);

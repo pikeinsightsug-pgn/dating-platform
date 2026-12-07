@@ -92,9 +92,9 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     <section class="panel" aria-labelledby="confirm-title">
       <h2 id="confirm-title">3. Tell us you've paid</h2>
       <form id="pay-form" novalidate>
-        <label class="field" for="reference"><span class="pay-method">Orange Money</span> transaction ID</label>
+        <label class="field" for="reference"><span class="pay-method">Orange Money</span> transaction ID <span style="font-weight:400">(the last 6 characters are enough)</span></label>
         <input id="reference" name="reference" type="text" autocomplete="off" autocapitalize="characters" maxlength="40" required>
-        <span class="hint">Copy it from the confirmation SMS, for example PP241128.1234.A12345.</span>
+        <span class="hint">For example, from PP241128.1234.<b>A12345</b> just type <b>A12345</b>. Or press and hold the SMS → Copy, then paste the whole ID here.</span>
         <label class="field" for="phone">Phone number you paid from</label>
         <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required>
         <span class="hint">We use it only to find your payment.</span>
@@ -228,7 +228,7 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     const form = event.currentTarget, button = form.querySelector("button");
     const plan = (document.querySelector("input[name=plan]:checked") || {}).value;
     const reference = $("reference").value.trim(), phone = $("phone").value.trim();
-    const problem = !plan ? "Choose a plan." : reference.length < 4 ? "Enter the transaction ID from your payment SMS."
+    const problem = !plan ? "Choose a plan." : reference.length < 4 ? "Enter the transaction ID from your payment SMS (the last 6 characters are enough)."
       : !/^\+?[0-9\s()-]{7,20}$/.test(phone) ? "Enter the phone number you paid from." : "";
     $("form-error").textContent = problem;
     if (problem) return;

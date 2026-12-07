@@ -272,7 +272,11 @@ alter table public.member_payments add column if not exists country text;
 alter table public.member_payments alter column amount_pula drop not null;
 update public.member_payments set amount = amount_pula, currency = 'BWP', country = 'Botswana'
  where amount is null and amount_pula is not null;
-create unique index if not exists member_payments_reference_key on public.member_payments (upper(reference));
+-- Members may type just the last 6 characters of a long transaction ID, so the same short code
+-- can (rarely) belong to two different payments: the duplicate check in submit_member_payment
+-- compares it with the phone number too, instead of a unique index.
+drop index if exists public.member_payments_reference_key;
+create index if not exists member_payments_reference_tail_idx on public.member_payments (right(upper(reference), 6));
 create index if not exists member_payments_member_idx on public.member_payments (member_id, created_at desc);
 alter table public.member_payments enable row level security;
 revoke all on public.member_payments from public, anon, authenticated;
@@ -314,7 +318,7 @@ begin
     raise exception 'That plan is not available in your country.' using errcode = '22023';
   end if;
   if ref !~ '^[A-Z0-9.\-]{4,40}$' then
-    raise exception 'Enter the transaction ID from your payment confirmation SMS.' using errcode = '22023';
+    raise exception 'Enter the transaction ID from your payment SMS (the last 6 characters are enough).' using errcode = '22023';
   end if;
   if phone !~ '^\+?[0-9]{7,15}$' then
     raise exception 'Enter the phone number you paid from.' using errcode = '22023';
@@ -322,7 +326,12 @@ begin
   if (select count(*) from public.member_payments p where p.member_id = me and p.status = 'pending') >= 3 then
     raise exception 'You already have payments waiting to be confirmed. We will check them soon.' using errcode = '54000';
   end if;
-  if exists (select 1 from public.member_payments p where upper(p.reference) = ref) then
+  -- The same payment cannot be reported twice: the same full ID, or the same last 6 characters
+  -- from the same phone. A payment that was marked "not found" may be reported again.
+  if exists (select 1 from public.member_payments p
+             where p.status <> 'rejected'
+               and ((length(ref) > 8 and upper(p.reference) = ref)
+                    or (p.payer_phone = phone and right(upper(p.reference), 6) = right(ref, 6)))) then
     raise exception 'This transaction ID has already been submitted.' using errcode = '23505';
   end if;
   insert into public.member_payments (member_id, plan, amount_pula, amount, currency, country, reference, payer_phone)
