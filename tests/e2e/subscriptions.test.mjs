@@ -126,7 +126,7 @@ test("men in Botswana subscribe to send messages", async (t) => {
     await oteng.click("#signin-form button[type=submit]");
     await oteng.waitForFunction(() => /Waiting to be confirmed \(1\)/.test(document.getElementById("waiting-title").textContent));
     const card = oteng.locator("#waiting article");
-    assert.match(await card.textContent(), /Kgosi.*PP241129\.0900\.C88888.*72111222/s);
+    assert.match(await card.textContent(), /Kgosi.*72111222.*PP241129\.0900\.C88888/s);
     assert.doesNotMatch(await card.textContent(), /Botswana|Gaborone|Man\b/, "she sees only what she needs to match the payment");
     const before = (await env.sql("select paid_until from public.members where first_name = 'Kgosi'")).rows[0].paid_until;
     await card.getByRole("button", { name: /Confirm/ }).click();

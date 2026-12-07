@@ -167,3 +167,14 @@ select t_assert(not pk_premium_locked(current_setting('t.tafadzwa')::uuid), 'ZIM
 select t_assert((select amount = 10 and currency = 'BWP' and country = 'Botswana' from member_payments where reference = 'PP241128.1234.A00001'), 'BOTSWANA: earlier payments keep their amount, now with currency and country');
 select t_assert((select (value -> 'Botswana') is not null and (value -> 'Zimbabwe') is not null and not exists (select 1 from pk_settings where key = 'payment_helpers')
                  from pk_settings where key = 'payment_helper_countries'), 'HELPERS: helpers are kept per country');
+
+-- Short transaction IDs: the last 6 characters are enough -------------------------------------
+begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000012', true); set local role authenticated;
+select t_assert((select submit_member_payment('weekly', 'z77777', '0772 999 001') is not null), 'SHORT ID: a member may type just the last 6 characters');
+select t_denied('select submit_member_payment(''weekly'', ''MP241207.0900.Z77777'', ''0772999001'')', 'SHORT ID: the same payment cannot then be reported again with the full ID from the same phone');
+select t_denied('select submit_member_payment(''weekly'', ''Z77777'', ''0772999001'')', 'SHORT ID: nor with the same short code from the same phone');
+commit;
+begin; select set_config('request.jwt.claim.sub', '5b5b5b5b-0000-4000-8000-000000000011', true); set local role authenticated;
+select t_assert((select submit_member_payment('weekly', 'Z77777', '0773 555 222') is not null), 'SHORT ID: another person''s payment may end with the same 6 characters');
+select t_denied('select submit_member_payment(''weekly'', ''MP241206.1200.Z00002'', ''0773555222'')', 'SHORT ID: a full ID already used by someone else is still refused');
+commit;
