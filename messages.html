@@ -154,7 +154,7 @@ h1{font-size:clamp(30px,6vw,44px);letter-spacing:-1.5px;margin:22px 0 8px}p{line
     mustPay = Boolean(me.must_pay);
     // Prices and service for the member's country (Botswana's are shown until this loads).
     if (me.pay_country) {
-      const money = v => (me.pay_symbol || "") + (Number(v) % 1 ? Number(v).toFixed(2) : String(Number(v)));
+      const money = v => (me.pay_symbol || "") + Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
       weeklyPrice = money(me.price_weekly); monthlyPrice = money(me.price_monthly);
       document.getElementById("plan-weekly").textContent = weeklyPrice + " · 7 days";
       document.getElementById("plan-monthly").textContent = monthlyPrice + " · 30 days";

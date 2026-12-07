@@ -1,0 +1,54 @@
+-- Uganda payments (December 2026): MTN MoMo Pay, merchant code 25591905 (name shown: JOAN).
+-- The owner's rules for Uganda, like Botswana:
+--   * Joining, browsing and reading messages stay free; women send messages free.
+--   * Men send 3 messages free, then subscribe: UGX 3,000 for 7 days or UGX 8,000 for 30 days.
+--     The subscription includes Premium (there is no separate Premium price in Uganda).
+--   * Members already in Uganda when this file is first applied get 7 free days first.
+-- Members pay on the Subscribe page: dial *165# > MoMo Pay > merchant code 25591905, then type
+-- the transaction ID (or its last 6 characters). The owner, or a Uganda payment helper,
+-- confirms each payment.
+--
+-- Apply after member_subscriptions.sql. The switch-on runs once (safe to rerun). To change the
+-- prices later, for example:
+--   update public.pk_settings set value = jsonb_set(value, '{Uganda,weekly}', '3000')
+--   where key = 'payment_plans';
+-- To add a Uganda payment helper (after they have an account):
+--   update public.pk_settings set value = jsonb_set(value, '{Uganda}', '["helper@example.com"]')
+--   where key = 'payment_helper_countries';
+begin;
+
+do $preflight$
+begin
+  if to_regprocedure('public.pk_payment_plan(text)') is null
+     or to_regprocedure('public.pk_pays_for(text,text)') is null
+     or not exists (select 1 from pg_proc p where p.proname = 'my_subscription'
+                    and pg_get_function_result(p.oid) like '%pay_merchant%') then
+    raise exception 'Apply the latest supabase/member_subscriptions.sql first; no changes applied';
+  end if;
+end;
+$preflight$;
+
+do $uganda$
+begin
+  if not exists (select 1 from public.pk_settings where key = 'uganda_payments_started_at') then
+    update public.pk_settings
+       set value = jsonb_set(value, '{Uganda}', '{"who": "men", "currency": "UGX", "symbol": "UGX ",
+             "weekly": 3000, "monthly": 8000, "premium": null, "method": "MTN MoMo Pay",
+             "payee_name": "JOAN", "payee_number": "25591905", "merchant": true}'::jsonb), updated_at = now()
+     where key = 'payment_plans';
+    update public.pk_settings set value = value || '["Uganda"]'::jsonb, updated_at = now()
+     where key = 'payment_countries' and not (value ? 'Uganda') and not (value ? '*');
+    update public.pk_settings set value = value || '{"Uganda": []}'::jsonb, updated_at = now()
+     where key = 'payment_helper_countries' and not (value ? 'Uganda');
+    -- Members already in Uganda: 7 free days first.
+    update public.members
+       set free_until = greatest(coalesce(free_until, now()), now() + interval '7 days')
+     where location = 'Uganda';
+    update public.members set pays_for_messages = true
+     where not pays_for_messages and location = 'Uganda' and public.pk_pays_for(gender, location);
+    insert into public.pk_settings (key, value) values ('uganda_payments_started_at', to_jsonb(now()));
+  end if;
+end;
+$uganda$;
+
+commit;

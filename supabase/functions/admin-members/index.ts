@@ -5,7 +5,7 @@ import { growthStats, nudgeStats } from "../_shared/growth-stats.js";
 
 // Bump when this function changes; the owner console compares it with the version it expects,
 // so the owner can see whether the deployed function is current without opening Supabase.
-const FUNCTION_VERSION = "2026-12-06c";
+const FUNCTION_VERSION = "2026-12-07a";
 
 // Lists are read in pages so the console keeps showing everyone as the community grows
 // (a single request returns at most 1000 rows). `page` builds the query for one range.
@@ -421,7 +421,7 @@ Deno.serve(async (req: Request) => {
       const premium = m.premium_until && Date.parse(String(m.premium_until)) > now;
       if (!paid && !premium) continue;
       const country = String(m.location || "Unknown");
-      const e = entry(country, currencyOf.get(country) || (country === "Zimbabwe" ? "USD" : "BWP"));
+      const e = entry(country, currencyOf.get(country) || ({ Zimbabwe: "USD", Uganda: "UGX" } as Record<string, string>)[country] || "BWP");
       if (paid) e.subscribed_now += 1; else e.premium_only_now += 1;
     }
     return json({ function_version: FUNCTION_VERSION, role: "owner", payments,
