@@ -5,7 +5,7 @@ import { growthStats, nudgeStats } from "../_shared/growth-stats.js";
 
 // Bump when this function changes; the owner console compares it with the version it expects,
 // so the owner can see whether the deployed function is current without opening Supabase.
-const FUNCTION_VERSION = "2026-12-07a";
+const FUNCTION_VERSION = "2026-12-07b";
 
 // Lists are read in pages so the console keeps showing everyone as the community grows
 // (a single request returns at most 1000 rows). `page` builds the query for one range.
@@ -375,7 +375,7 @@ Deno.serve(async (req: Request) => {
   // the country's helper checks each transaction ID on the receiving phone, then decides.
   if (body.action === "list_payments") {
     const { data, error } = await db.from("member_payments")
-      .select("id, plan, amount_pula, amount, currency, country, reference, payer_phone, status, owner_note, created_at, decided_at, member:member_id(id, first_name, age, gender, location, city, paid_until)")
+      .select("id, plan, amount_pula, amount, currency, country, reference, payer_phone, status, owner_note, created_at, decided_at, provisional_until, member:member_id(id, first_name, age, gender, location, city, paid_until)")
       .order("created_at", { ascending: false }).limit(200);
     if (error) return json({ error: "Payments are not switched on yet. Apply supabase/member_subscriptions.sql first.", detail: error.message }, 500);
     // Helpers see only what they need to match a payment: first name, plan, ID, phone, time.

@@ -105,6 +105,8 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
       card.append(el("div", "Paid from", "muted"), el("div", p.payer_phone, "ref"));
       card.append(el("div", "Transaction ID " + (p.reference.length <= 8 ? "(last characters)" : ""), "muted"), el("div", p.reference, "ref"));
       card.append(el("div", "Reported " + when(p.created_at), "muted"));
+      if (p.provisional_until && new Date(p.provisional_until) > new Date())
+        card.append(el("div", "⚡ Already chatting while you check – please confirm or mark not found soon.", "muted"));
       const actions = el("div", null, "actions");
       const ok = el("button", "✅ Confirm"); ok.type = "button";
       ok.onclick = () => decide(p, "confirm_payment", ok);

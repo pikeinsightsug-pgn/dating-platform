@@ -18,3 +18,36 @@ select t_assert((select submit_member_payment('weekly', '45691106027', '0772 123
 commit;
 select t_assert((select amount = 3000 and currency = 'UGX' and country = 'Uganda' from member_payments where reference = '45691106027'), 'UGANDA: the payment is UGX 3,000, marked Uganda');
 select t_assert((select value ? 'Uganda' from pk_settings where key = 'payment_helper_countries'), 'UGANDA: has a place for its own payment helper');
+
+-- "Chat first, check later" -------------------------------------------------------------------
+select t_assert((select (value -> 'Uganda' ->> 'instant_access')::boolean from pk_settings where key = 'payment_plans'), 'INSTANT: switched on for Uganda');
+-- Okello has used his free messages and reported a payment above.
+update members set free_until = null, paid_until = null where user_id = 'b1b1b1b1-0000-4000-8000-000000000001';
+select set_config('t.ok', (select id::text from members where user_id = 'b1b1b1b1-0000-4000-8000-000000000001'), false);
+select set_config('t.ok_pay', (select id::text from member_payments where reference = '45691106027'), false);
+select t_assert((select provisional_until between now() + interval '23 hours 59 minutes' and now() + interval '24 hours 1 minute' from member_payments where reference = '45691106027'),
+  'INSTANT: a reported payment gives up to 24 hours of chatting');
+set session_replication_role = replica;
+insert into member_messages (sender_member_id, recipient_member_id, body)
+select current_setting('t.ok')::uuid, w.id, 'x' from (select id from members where location = 'Uganda' and gender = 'Woman' and approved limit 1) w cross join generate_series(1, 3);
+set session_replication_role = origin;
+select t_assert(not pk_must_pay(current_setting('t.ok')::uuid), 'INSTANT: he can chat while the payment is checked');
+begin; select set_config('request.jwt.claim.sub', 'b1b1b1b1-0000-4000-8000-000000000001', true); set local role authenticated;
+select t_assert((select instant_until > now() and not must_pay from my_subscription()), 'INSTANT: and is told so');
+commit;
+begin; set local role service_role;
+select pk_reject_member_payment(current_setting('t.ok_pay')::uuid, 'Not found');
+commit;
+select t_assert(pk_must_pay(current_setting('t.ok')::uuid), 'INSTANT: "not found" stops chatting straight away');
+begin; select set_config('request.jwt.claim.sub', 'b1b1b1b1-0000-4000-8000-000000000001', true); set local role authenticated;
+select set_config('t.ok_pay2', submit_member_payment('weekly', '45691109999', '0772 123 456')::text, false);
+commit;
+select t_assert((select provisional_until is null from member_payments where reference = '45691109999'), 'INSTANT: after a "not found", the next payment waits for confirmation');
+select t_assert(pk_must_pay(current_setting('t.ok')::uuid), 'INSTANT: so he cannot chat until it is confirmed');
+begin; set local role service_role;
+select pk_confirm_member_payment(current_setting('t.ok_pay2')::uuid);
+commit;
+select t_assert(not pk_must_pay(current_setting('t.ok')::uuid), 'INSTANT: once confirmed he chats with his full subscription');
+select t_assert((select provisional_until is null from member_payments p join members m on m.id = p.member_id
+                  where m.location = 'Botswana' and p.created_at > now() - interval '1 hour' limit 1) is not false,
+  'INSTANT: other countries are not affected');

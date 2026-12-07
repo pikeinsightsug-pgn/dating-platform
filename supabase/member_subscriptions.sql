@@ -211,19 +211,6 @@ as $$
 $$;
 revoke all on function public.pk_free_messages_left(uuid) from public, anon, authenticated;
 
--- True when this member must have a subscription to send a message right now.
-create or replace function public.pk_must_pay(p_member_id uuid)
-returns boolean language sql stable security definer set search_path = ''
-as $$
-  select coalesce((
-    select m.pays_for_messages
-       and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
-       and coalesce(m.paid_until, '-infinity') <= now()
-       and coalesce(m.free_until, '-infinity') <= now()
-       and public.pk_free_messages_left(m.id) = 0
-    from public.members m where m.id = p_member_id), false)
-$$;
-revoke all on function public.pk_must_pay(uuid) from public, anon, authenticated;
 
 create or replace function public.pk_require_message_subscription()
 returns trigger language plpgsql security definer set search_path = ''
@@ -291,6 +278,28 @@ drop policy if exists "members read their own payments" on public.member_payment
 create policy "members read their own payments" on public.member_payments
   for select to authenticated using (member_id = public.pk_my_member_id());
 
+-- Instant access ("chat first, check later"): in countries whose plan has "instant_access",
+-- a member who reports a payment may chat at once for up to 24 hours while the payment is
+-- checked. Confirming gives the full plan; "not found" stops it straight away. Members with a
+-- payment marked "not found" in the last 30 days wait for confirmation instead.
+alter table public.member_payments add column if not exists provisional_until timestamptz;
+
+-- True when this member must have a subscription to send a message right now.
+create or replace function public.pk_must_pay(p_member_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select coalesce((
+    select m.pays_for_messages
+       and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
+       and coalesce(m.paid_until, '-infinity') <= now()
+       and coalesce(m.free_until, '-infinity') <= now()
+       and public.pk_free_messages_left(m.id) = 0
+       and not exists (select 1 from public.member_payments p
+                       where p.member_id = m.id and p.status = 'pending' and p.provisional_until > now())
+    from public.members m where m.id = p_member_id), false)
+$$;
+revoke all on function public.pk_must_pay(uuid) from public, anon, authenticated;
+
 -- A member reports an Orange Money payment (the owner confirms it later).
 create or replace function public.submit_member_payment(p_plan text, p_reference text, p_payer_phone text)
 returns uuid language plpgsql volatile security definer set search_path = ''
@@ -334,8 +343,13 @@ begin
                     or (p.payer_phone = phone and right(upper(p.reference), 6) = right(ref, 6)))) then
     raise exception 'This transaction ID has already been submitted.' using errcode = '23505';
   end if;
-  insert into public.member_payments (member_id, plan, amount_pula, amount, currency, country, reference, payer_phone)
-  values (me, p_plan, case when plan ->> 'currency' = 'BWP' then price::integer end, price, plan ->> 'currency', my_location, ref, phone)
+  insert into public.member_payments (member_id, plan, amount_pula, amount, currency, country, reference, payer_phone, provisional_until)
+  values (me, p_plan, case when plan ->> 'currency' = 'BWP' then price::integer end, price, plan ->> 'currency', my_location, ref, phone,
+          case when coalesce((plan ->> 'instant_access')::boolean, false) and p_plan <> 'premium'
+                    and not exists (select 1 from public.member_payments old
+                                    where old.member_id = me and old.status = 'rejected'
+                                      and old.decided_at > now() - interval '30 days')
+               then now() + interval '24 hours' end)
   returning id into new_id;
   return new_id;
 end;
@@ -382,7 +396,7 @@ returns table (must_pay boolean, pays_for_messages boolean,
                premium_available boolean, premium_from timestamptz,
                pay_country text, pay_symbol text, price_weekly numeric, price_monthly numeric,
                price_premium numeric, pay_method text, payee_name text, payee_number text,
-               pay_merchant boolean)
+               pay_merchant boolean, instant_until timestamptz)
 language sql stable security definer set search_path = ''
 as $$
   select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
@@ -402,7 +416,9 @@ as $$
          public.pk_payment_plan(m.location) ->> 'method',
          public.pk_payment_plan(m.location) ->> 'payee_name',
          public.pk_payment_plan(m.location) ->> 'payee_number',
-         coalesce((public.pk_payment_plan(m.location) ->> 'merchant')::boolean, false)
+         coalesce((public.pk_payment_plan(m.location) ->> 'merchant')::boolean, false),
+         (select max(p.provisional_until) from public.member_payments p
+           where p.member_id = m.id and p.status = 'pending' and p.provisional_until > now())
   from public.members m where m.id = public.current_member_id()
 $$;
 revoke all on function public.my_subscription() from public, anon;

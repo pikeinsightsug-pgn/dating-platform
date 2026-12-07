@@ -27,6 +27,8 @@ test("Uganda payments by MTN MoMo Pay", async (t) => {
     await page.fill("#reference", "106027"); await page.fill("#phone", "0772 123 456");
     await page.click("#pay-form button[type=submit]");
     await page.waitForFunction(() => /Weekly · UGX 3,000 · 7 days.*Waiting to be confirmed/s.test(document.getElementById("history").textContent));
+    // Chat first, check later.
+    assert.match(await page.textContent("#status"), /You can chat now while we check your payment/);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(overflow <= 1, "fits a phone");
   });
