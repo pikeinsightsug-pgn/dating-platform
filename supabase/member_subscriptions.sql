@@ -381,7 +381,8 @@ returns table (must_pay boolean, pays_for_messages boolean,
                free_messages_left integer, is_premium boolean, premium_until timestamptz,
                premium_available boolean, premium_from timestamptz,
                pay_country text, pay_symbol text, price_weekly numeric, price_monthly numeric,
-               price_premium numeric, pay_method text, payee_name text, payee_number text)
+               price_premium numeric, pay_method text, payee_name text, payee_number text,
+               pay_merchant boolean)
 language sql stable security definer set search_path = ''
 as $$
   select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
@@ -400,7 +401,8 @@ as $$
          nullif(public.pk_payment_plan(m.location) ->> 'premium', '')::numeric,
          public.pk_payment_plan(m.location) ->> 'method',
          public.pk_payment_plan(m.location) ->> 'payee_name',
-         public.pk_payment_plan(m.location) ->> 'payee_number'
+         public.pk_payment_plan(m.location) ->> 'payee_number',
+         coalesce((public.pk_payment_plan(m.location) ->> 'merchant')::boolean, false)
   from public.members m where m.id = public.current_member_id()
 $$;
 revoke all on function public.my_subscription() from public, anon;

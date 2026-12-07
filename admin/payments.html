@@ -37,7 +37,7 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
 <main class="wrap">
   <div class="brand">P.K <span>CONNECT</span> ❤️</div>
   <h1>💳 Mobile money payments</h1>
-  <p class="muted">For confirming members' subscription payments. Check every transaction ID on the phone that received the money (Orange Money or EcoCash) before you confirm.</p>
+  <p class="muted">For confirming members' subscription payments. Check every transaction ID on the phone that received the money (Orange Money, EcoCash or MTN MoMo) before you confirm.</p>
 
   <section id="install" class="panel install hidden" aria-labelledby="install-title">
     <h2 id="install-title" style="margin:0 0 6px;font-size:18px">📲 Put this on your phone</h2>
@@ -84,7 +84,7 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
     if (!res.ok) throw Error(body.error || "Something went wrong. Try again.");
     return body;
   }
-  const money = p => p.amount != null ? ({ BWP: "P", USD: "$" }[p.currency] || (p.currency ? p.currency + " " : "")) + (Number(p.amount) % 1 ? Number(p.amount).toFixed(2) : Number(p.amount))
+  const money = p => p.amount != null ? ({ BWP: "P", USD: "$", UGX: "UGX " }[p.currency] || (p.currency ? p.currency + " " : "")) + Number(p.amount).toLocaleString("en-US", { maximumFractionDigits: 2 })
     : ({ weekly: "P10", monthly: "P30", premium: "P20" })[p.plan];
   const plan = p => (p.plan === "premium" ? "👑 Premium · " : "") + money(p) + " · " + (p.plan === "weekly" ? "7 days" : "30 days");
   const when = v => new Date(v).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

@@ -79,10 +79,10 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     <section class="panel" aria-labelledby="how-title">
       <h2 id="how-title">2. Pay with <span class="pay-method">Orange Money</span></h2>
       <ol class="steps">
-        <li>Open <strong class="pay-method">Orange Money</strong> on your phone and choose <strong>Send money</strong>.</li>
-        <li>Send <strong id="amount-text">P30</strong> to this number:</li>
+        <li id="step-open">Open <strong class="pay-method">Orange Money</strong> on your phone and choose <strong>Send money</strong>.</li>
+        <li id="step-send">Send <strong id="amount-text">P30</strong> to this number:</li>
       </ol>
-      <div class="payee"><span class="num" id="payee-number">72 650 984</span><span>Name shown: <span class="name payee-name">Oteng Kgomanyane</span></span></div>
+      <div class="payee"><span class="muted hidden" id="payee-label">Merchant code</span><span class="num" id="payee-number">72 650 984</span><span>Name shown: <span class="name payee-name">Oteng Kgomanyane</span></span></div>
       <ol class="steps" start="3" style="margin-top:10px">
         <li>Check that the name <strong class="payee-name">Oteng Kgomanyane</strong> appears before you confirm.</li>
         <li>Keep the <strong>confirmation SMS</strong>. It contains the transaction ID.</li>
@@ -125,8 +125,8 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
   // Prices, currency, service and the person paid come from the member's country plan
   // (supabase/member_subscriptions.sql); Botswana's are shown until it has loaded.
   let PRICE = { weekly: "P10", monthly: "P30", premium: "P20" };
-  const SYMBOL = { BWP: "P", USD: "$" };
-  const money = (symbol, value) => symbol + (Number(value) % 1 ? Number(value).toFixed(2) : String(Number(value)));
+  const SYMBOL = { BWP: "P", USD: "$", UGX: "UGX " };
+  const money = (symbol, value) => symbol + Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const PLAN_NAME = { weekly: "Weekly", monthly: "Monthly", premium: "👑 Premium" };
   const DAYS = { weekly: "7 days", monthly: "30 days", premium: "30 days" };
   const planLine = p => PLAN_NAME[p.plan] + " · " + (p.amount != null ? money(SYMBOL[p.currency] || (p.currency ? p.currency + " " : ""), p.amount) : PRICE[p.plan]) + " · " + DAYS[p.plan];
@@ -143,6 +143,13 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     document.querySelectorAll(".pay-method").forEach(el => { el.textContent = me.pay_method || "mobile money"; });
     document.querySelectorAll(".payee-name").forEach(el => { el.textContent = me.payee_name || ""; });
     $("payee-number").textContent = me.payee_number || "";
+    if (me.pay_merchant) {
+      // MTN MoMo Pay (Uganda): pay a merchant code instead of sending money to a number.
+      $("step-open").innerHTML = "Dial <strong>*165#</strong> on your phone and choose <strong>MoMo Pay</strong>.";
+      const amount = document.createElement("strong"); amount.id = "amount-text";
+      $("step-send").replaceChildren("Enter this merchant code, then the amount ", amount, ":");
+      $("payee-label").classList.remove("hidden");
+    }
     const checked = document.querySelector("input[name=plan]:checked");
     $("amount-text").textContent = PRICE[checked ? checked.value : "monthly"];
   }
