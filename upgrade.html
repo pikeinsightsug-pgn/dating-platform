@@ -215,6 +215,9 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     } else if (paid) {
       say("✅ Your subscription is active until " + day(me.paid_until) + ". You can renew early below – the new days are added on top.", "ok");
       $("buy").classList.remove("hidden");
+    } else if (me.pending_payments > 0 && me.instant_until && new Date(me.instant_until).getTime() > now) {
+      say("✅ Thank you! You can chat now while we check your payment. Once it is confirmed (usually within a few hours) you get your full subscription.", "ok");
+      $("buy").classList.remove("hidden");
     } else if (me.pending_payments > 0) {
       say("⏳ Thank you! We received your payment details and will confirm them soon (usually within a few hours). Messaging opens as soon as it is confirmed.", "wait");
       $("buy").classList.remove("hidden");

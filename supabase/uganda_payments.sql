@@ -4,6 +4,8 @@
 --   * Men send 3 messages free, then subscribe: UGX 3,000 for 7 days or UGX 8,000 for 30 days.
 --     The subscription includes Premium (there is no separate Premium price in Uganda).
 --   * Members already in Uganda when this file is first applied get 7 free days first.
+-- Instant access: after reporting a payment, a man may chat at once for up to 24 hours while it
+-- is checked; "not found" stops it straight away.
 -- Members pay on the Subscribe page: dial *165# > MoMo Pay > merchant code 25591905, then type
 -- the transaction ID (or its last 6 characters). The owner, or a Uganda payment helper,
 -- confirms each payment.
@@ -50,5 +52,13 @@ begin
   end if;
 end;
 $uganda$;
+
+-- "Chat first, check later" in Uganda: a man who reports a MoMo payment may chat at once for up
+-- to 24 hours while it is checked (see member_subscriptions.sql). Set once; to switch it off:
+--   update public.pk_settings set value = jsonb_set(value, '{Uganda,instant_access}', 'false')
+--   where key = 'payment_plans';
+update public.pk_settings
+   set value = jsonb_set(value, '{Uganda,instant_access}', 'true'), updated_at = now()
+ where key = 'payment_plans' and value ? 'Uganda' and not ((value -> 'Uganda') ? 'instant_access');
 
 commit;
