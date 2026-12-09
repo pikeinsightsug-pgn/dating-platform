@@ -1,4 +1,4 @@
-// Uganda: women message free; men send 3 free messages, then pay UGX 3,000 / 7 days or
+// Uganda: everyone sends 3 free messages, then pays UGX 3,000 / 7 days or
 // UGX 8,000 / 30 days by MTN MoMo Pay (merchant code 25591905). Every person here is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -50,11 +50,12 @@ test("Uganda payments by MTN MoMo Pay", async (t) => {
     assert.equal(row.pay_method, "Airtel Money Pay");
   });
 
-  await t.test("a woman in Uganda messages free", async () => {
+  await t.test("a woman in Uganda also has 3 free messages, then the same plans", async () => {
     const page = await env.newPage({ mobile: true });
     await env.login(page, "akello@test.invalid");
     await page.waitForURL(/discover\.html/);
     await page.goto(env.base + "upgrade.html");
-    await page.waitForFunction(() => /free for you/.test(document.getElementById("status").textContent));
+    await page.waitForFunction(() => /3 more free messages/.test(document.getElementById("status").textContent));
+    assert.equal(await page.textContent("#price-weekly"), "UGX 3,000");
   });
 });
