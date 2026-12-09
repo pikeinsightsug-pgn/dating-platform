@@ -33,6 +33,23 @@ test("Uganda payments by MTN MoMo Pay", async (t) => {
     assert.ok(overflow <= 1, "fits a phone");
   });
 
+  await t.test("he can choose Airtel Money instead of MTN", async () => {
+    const page = await env.newPage({ mobile: true });
+    await env.login(page, "okello@test.invalid");
+    await page.waitForURL(/discover\.html/);
+    await page.goto(env.base + "upgrade.html");
+    await page.waitForSelector("#pay-options:not(.hidden)");
+    assert.deepEqual(await page.locator("#pay-options label").allTextContents(), ["MTN MoMo Pay", "Airtel Money Pay"]);
+    await page.locator("#pay-options label", { hasText: "Airtel" }).click();
+    assert.match(await page.textContent("#step-open"), /\*185#.*Airtel Money Pay/);
+    assert.match(await page.textContent(".payee"), /7336556/);
+    await page.fill("#reference", "AT1234"); await page.fill("#phone", "0752 111 222");
+    await page.click("#pay-form button[type=submit]");
+    await page.waitForFunction(() => /Monthly · UGX 8,000/.test(document.getElementById("history").textContent));
+    const row = (await env.sql("select pay_method from public.member_payments where reference = 'AT1234'")).rows[0];
+    assert.equal(row.pay_method, "Airtel Money Pay");
+  });
+
   await t.test("a woman in Uganda messages free", async () => {
     const page = await env.newPage({ mobile: true });
     await env.login(page, "akello@test.invalid");

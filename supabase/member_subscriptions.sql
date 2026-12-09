@@ -300,8 +300,14 @@ as $$
 $$;
 revoke all on function public.pk_must_pay(uuid) from public, anon, authenticated;
 
--- A member reports an Orange Money payment (the owner confirms it later).
-create or replace function public.submit_member_payment(p_plan text, p_reference text, p_payer_phone text)
+-- Which mobile-money service a payment was made with (a country can offer several, listed in
+-- its plan's "options"), so the person confirming knows which SMS to look for.
+alter table public.member_payments add column if not exists pay_method text;
+
+-- A member reports a mobile-money payment (the owner or a payment helper confirms it later).
+drop function if exists public.submit_member_payment(text, text, text);
+create or replace function public.submit_member_payment(p_plan text, p_reference text, p_payer_phone text,
+                                                        p_pay_method text default null)
 returns uuid language plpgsql volatile security definer set search_path = ''
 as $$
 declare
@@ -311,6 +317,7 @@ declare
   price numeric;
   ref text := upper(regexp_replace(coalesce(p_reference, ''), '\s+', '', 'g'));
   phone text := regexp_replace(coalesce(p_payer_phone, ''), '[\s()-]+', '', 'g');
+  method text;
   new_id uuid;
 begin
   if me is null then
@@ -325,6 +332,16 @@ begin
   price := nullif(plan ->> p_plan, '')::numeric;
   if price is null then
     raise exception 'That plan is not available in your country.' using errcode = '22023';
+  end if;
+  -- The service used: one of the plan's options when it has several, otherwise its only one.
+  if jsonb_typeof(plan -> 'options') = 'array' then
+    select o ->> 'method' into method from jsonb_array_elements(plan -> 'options') o
+     where o ->> 'method' = coalesce(p_pay_method, plan -> 'options' -> 0 ->> 'method');
+    if method is null then
+      raise exception 'Choose how you paid.' using errcode = '22023';
+    end if;
+  else
+    method := plan ->> 'method';
   end if;
   if ref !~ '^[A-Z0-9.\-]{4,40}$' then
     raise exception 'Enter the transaction ID from your payment SMS (the last 6 characters are enough).' using errcode = '22023';
@@ -343,8 +360,8 @@ begin
                     or (p.payer_phone = phone and right(upper(p.reference), 6) = right(ref, 6)))) then
     raise exception 'This transaction ID has already been submitted.' using errcode = '23505';
   end if;
-  insert into public.member_payments (member_id, plan, amount_pula, amount, currency, country, reference, payer_phone, provisional_until)
-  values (me, p_plan, case when plan ->> 'currency' = 'BWP' then price::integer end, price, plan ->> 'currency', my_location, ref, phone,
+  insert into public.member_payments (member_id, plan, amount_pula, amount, currency, country, reference, payer_phone, pay_method, provisional_until)
+  values (me, p_plan, case when plan ->> 'currency' = 'BWP' then price::integer end, price, plan ->> 'currency', my_location, ref, phone, method,
           case when coalesce((plan ->> 'instant_access')::boolean, false) and p_plan <> 'premium'
                     and not exists (select 1 from public.member_payments old
                                     where old.member_id = me and old.status = 'rejected'
@@ -354,8 +371,8 @@ begin
   return new_id;
 end;
 $$;
-revoke all on function public.submit_member_payment(text, text, text) from public, anon;
-grant execute on function public.submit_member_payment(text, text, text) to authenticated;
+revoke all on function public.submit_member_payment(text, text, text, text) from public, anon;
+grant execute on function public.submit_member_payment(text, text, text, text) to authenticated;
 
 -- Premium starts when men in Botswana start paying (the end of the 7 free days), unless the
 -- owner sets pk_settings 'premium_from'. Before that, nobody is asked for Premium.
@@ -396,7 +413,7 @@ returns table (must_pay boolean, pays_for_messages boolean,
                premium_available boolean, premium_from timestamptz,
                pay_country text, pay_symbol text, price_weekly numeric, price_monthly numeric,
                price_premium numeric, pay_method text, payee_name text, payee_number text,
-               pay_merchant boolean, instant_until timestamptz)
+               pay_merchant boolean, instant_until timestamptz, pay_options jsonb)
 language sql stable security definer set search_path = ''
 as $$
   select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
@@ -418,7 +435,8 @@ as $$
          public.pk_payment_plan(m.location) ->> 'payee_number',
          coalesce((public.pk_payment_plan(m.location) ->> 'merchant')::boolean, false),
          (select max(p.provisional_until) from public.member_payments p
-           where p.member_id = m.id and p.status = 'pending' and p.provisional_until > now())
+           where p.member_id = m.id and p.status = 'pending' and p.provisional_until > now()),
+         public.pk_payment_plan(m.location) -> 'options'
   from public.members m where m.id = public.current_member_id()
 $$;
 revoke all on function public.my_subscription() from public, anon;

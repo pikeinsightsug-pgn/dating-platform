@@ -29,6 +29,9 @@ h1{font-size:clamp(26px,6vw,34px);margin:22px 0 6px;letter-spacing:-.5px}.lead{m
 .plan b{display:block;font-size:28px;color:#a0124b;line-height:1.1}.plan span{display:block;font-weight:700}.plan small{color:#75666e}
 .plan .best{position:absolute;top:-11px;right:12px;padding:2px 10px;border-radius:999px;background:#1fa855;color:#fff;font-size:12px;font-weight:800}
 ol.steps{margin:0;padding-left:22px}ol.steps li{margin:0 0 8px}
+.pay-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px}
+.pay-options label{display:block;border:2px solid #f1c3d6;border-radius:14px;padding:12px;text-align:center;font-weight:800;cursor:pointer;background:#fff}
+.pay-options input{position:absolute;opacity:0}.pay-options label:has(input:checked){border-color:#b32663;background:#fff4f8;box-shadow:0 0 0 3px #b3266322}
 .payee{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0 0;padding:12px 14px;border-radius:14px;background:#fff7e0;border:1px solid #f6d48a}
 .payee .num{font-size:26px;font-weight:900;letter-spacing:1px;color:#7a4a00}.payee .name{font-weight:800}
 label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],input[type=tel]{width:100%;padding:12px;border:1px solid #e7ccd8;border-radius:12px;font:inherit;font-size:16px}
@@ -78,6 +81,7 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
 
     <section class="panel" aria-labelledby="how-title">
       <h2 id="how-title">2. Pay with <span class="pay-method">Orange Money</span></h2>
+      <div id="pay-options" class="pay-options hidden" role="radiogroup" aria-label="How will you pay?"></div>
       <ol class="steps">
         <li id="step-open">Open <strong class="pay-method">Orange Money</strong> on your phone and choose <strong>Send money</strong>.</li>
         <li id="step-send">Send <strong id="amount-text">P30</strong> to this number:</li>
@@ -140,18 +144,45 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     const included = me.price_premium == null ? " · 👑 Premium included" : "";
     $("note-weekly").textContent = "7 days of messaging" + included;
     $("note-monthly").textContent = "30 days" + (saving > 0 ? " · save " + money(sym, saving) : "") + " · 👑 Premium included";
-    document.querySelectorAll(".pay-method").forEach(el => { el.textContent = me.pay_method || "mobile money"; });
-    document.querySelectorAll(".payee-name").forEach(el => { el.textContent = me.payee_name || ""; });
-    $("payee-number").textContent = me.payee_number || "";
-    if (me.pay_merchant) {
-      // MTN MoMo Pay (Uganda): pay a merchant code instead of sending money to a number.
-      $("step-open").innerHTML = "Dial <strong>*165#</strong> on your phone and choose <strong>MoMo Pay</strong>.";
-      const amount = document.createElement("strong"); amount.id = "amount-text";
-      $("step-send").replaceChildren("Enter this merchant code, then the amount ", amount, ":");
-      $("payee-label").classList.remove("hidden");
-    }
+    // A country may offer several services (Uganda: MTN MoMo Pay or Airtel Money Pay); the
+    // member picks one and the steps and merchant code follow.
+    payOptions = Array.isArray(me.pay_options) && me.pay_options.length ? me.pay_options
+      : [{ method: me.pay_method, payee_name: me.payee_name, payee_number: me.payee_number, merchant: me.pay_merchant,
+           dial: me.pay_merchant ? "*165#" : null, menu: me.pay_merchant ? "MoMo Pay" : null }];
+    const box = $("pay-options"); box.replaceChildren();
+    if (payOptions.length > 1) {
+      payOptions.forEach((o, i) => {
+        const label = document.createElement("label");
+        const input = document.createElement("input"); input.type = "radio"; input.name = "pay-option"; input.value = String(i);
+        if (i === 0) input.checked = true;
+        input.addEventListener("change", () => showPayOption(i));
+        label.append(input, document.createTextNode(o.method)); box.append(label);
+      });
+      box.classList.remove("hidden");
+    } else box.classList.add("hidden");
+    showPayOption(0);
     const checked = document.querySelector("input[name=plan]:checked");
     $("amount-text").textContent = PRICE[checked ? checked.value : "monthly"];
+  }
+  let payOptions = [], payChoice = 0;
+  function showPayOption(i) {
+    payChoice = i;
+    const o = payOptions[i] || {};
+    document.querySelectorAll(".pay-method").forEach(el => { el.textContent = o.method || "mobile money"; });
+    document.querySelectorAll(".payee-name").forEach(el => { el.textContent = o.payee_name || ""; });
+    $("payee-number").textContent = o.payee_number || "";
+    const checked = document.querySelector("input[name=plan]:checked");
+    const amount = document.createElement("strong"); amount.id = "amount-text";
+    amount.textContent = PRICE[checked ? checked.value : "monthly"];
+    if (o.dial || o.merchant || payOptions.length > 1) {
+      // Merchant code (Uganda): dial the service, choose its Pay menu, enter the code and amount.
+      $("step-open").replaceChildren("Dial ", Object.assign(document.createElement("strong"), { textContent: o.dial || "" }),
+        " on your phone and choose ", Object.assign(document.createElement("strong"), { textContent: o.menu || o.method || "" }), ".");
+      $("step-send").replaceChildren("Enter this merchant code, then the amount ", amount, ":");
+      $("payee-label").classList.remove("hidden");
+    } else {
+      $("step-send").replaceChildren("Send ", amount, " to this number:");
+    }
   }
   const STATE = { pending: "Waiting to be confirmed", confirmed: "Confirmed", rejected: "Not found" };
 
@@ -243,11 +274,13 @@ label.field{display:block;font-weight:700;margin:12px 0 4px}input[type=text],inp
     $("form-error").textContent = problem;
     if (problem) return;
     button.disabled = true; button.textContent = "Sending…";
-    const { error } = await db.rpc("submit_member_payment", { p_plan: plan, p_reference: reference, p_payer_phone: phone });
+    const args = { p_plan: plan, p_reference: reference, p_payer_phone: phone };
+    if (payOptions.length > 1) args.p_pay_method = payOptions[payChoice].method;
+    const { error } = await db.rpc("submit_member_payment", args);
     button.disabled = false; button.textContent = "✅ I have paid – activate my subscription";
     if (error) {
       const message = String(error.message || "");
-      $("form-error").textContent = /transaction ID|phone number|plan|already|waiting|country/i.test(message) ? message : "Something went wrong. Check your connection and try again.";
+      $("form-error").textContent = /transaction ID|phone number|plan|already|waiting|country|how you paid/i.test(message) ? message : "Something went wrong. Check your connection and try again.";
       return;
     }
     form.reset();
