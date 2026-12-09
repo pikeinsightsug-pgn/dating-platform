@@ -1,9 +1,30 @@
 -- Behavioural tests for supabase/uganda_payments.sql (synthetic data only).
 \set ON_ERROR_STOP 1
 \set QUIET 1
-select t_assert((select bool_and(free_until > now() + interval '6 days 23 hours') from members where location = 'Uganda'), 'UGANDA: members already in Uganda get 7 free days first');
-select t_assert((select bool_and(pays_for_messages) from members where location = 'Uganda' and gender = 'Man' and not coalesce(is_test_account, false)), 'UGANDA: men in Uganda pay for messages');
-select t_assert((select not bool_or(pays_for_messages) from members where location = 'Uganda' and gender = 'Woman'), 'UGANDA: women in Uganda message free');
+select t_assert((select bool_and(pays_for_messages) from members where location = 'Uganda' and not payment_exempt), 'UGANDA: everyone in Uganda (women and men) pays for messages');
+select t_assert((select bool_and(coalesce(free_until, now()) <= now() + interval '1 minute') from members where location = 'Uganda'), 'UGANDA: the earlier 7 free days end when the new rule starts');
+select t_assert((select bool_and(free_messages_from is not null) from members where location = 'Uganda'), 'UGANDA: free messages are counted from when the new rule starts');
+-- An existing member who had already sent many messages gets 3 more free from now.
+select set_config('t.ugw', (select id::text from members where location = 'Uganda' and gender = 'Woman' and approved and user_id is not null and not payment_exempt limit 1), false);
+select t_assert(pk_free_messages_left(current_setting('t.ugw')::uuid) = 3, 'UGANDA: an existing woman has 3 free messages from now');
+
+-- JoJo and Flavia never pay: set up as if they were members when the rule started.
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
+ ('b1b1b1b1-0000-4000-8000-000000000021', 'joanadong90@gmail.com', now(), '{"profile_type":"member_registration","first_name":"Joan","age":30,"gender":"Woman","location":"Uganda","city":"Kampala","relationship_goal":"Marriage","bio":"x"}'),
+ ('b1b1b1b1-0000-4000-8000-000000000022', 'ug-flavia@test.invalid', now(), '{"profile_type":"member_registration","first_name":"Flavia","age":29,"gender":"Woman","location":"Uganda","city":"Kampala","relationship_goal":"Marriage","bio":"x"}');
+update members set approved = true where user_id::text in ('b1b1b1b1-0000-4000-8000-000000000021', 'b1b1b1b1-0000-4000-8000-000000000022');
+delete from pk_settings where key = 'uganda_everyone_pays_at';
+set client_min_messages = warning;
+\i supabase/uganda_payments.sql
+set client_min_messages = notice;
+select t_assert((select bool_and(payment_exempt) from members where user_id::text in ('b1b1b1b1-0000-4000-8000-000000000021', 'b1b1b1b1-0000-4000-8000-000000000022')),
+  'UGANDA: JoJo (joanadong90@gmail.com) and Flavia are marked as never paying');
+set session_replication_role = replica;
+insert into member_messages (sender_member_id, recipient_member_id, body)
+select (select id from members where user_id = 'b1b1b1b1-0000-4000-8000-000000000022'), current_setting('t.ugw')::uuid, 'hi ' || g from generate_series(1, 5) g;
+set session_replication_role = origin;
+select t_assert(not pk_must_pay((select id from members where user_id = 'b1b1b1b1-0000-4000-8000-000000000022')), 'UGANDA: Flavia keeps chatting after 5 messages');
+select t_assert(pk_free_messages_left(current_setting('t.ugw')::uuid) = 3, 'UGANDA: rerunning the switch does not reset anyone else');
 select t_assert((select value ? 'Uganda' from pk_settings where key = 'payment_countries'), 'UGANDA: is a payment country');
 select t_assert((select count(*) = 1 from pk_settings where key = 'uganda_payments_started_at'), 'UGANDA: switched on once, even after rerunning the file');
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values

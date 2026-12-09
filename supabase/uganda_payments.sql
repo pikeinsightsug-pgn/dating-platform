@@ -1,8 +1,9 @@
 -- Uganda payments (December 2026): MTN MoMo Pay (merchant code 25591905) or Airtel Money Pay
 -- (merchant code 7336556), both collected by JOAN.
 -- The owner's rules for Uganda, like Botswana:
---   * Joining, browsing and reading messages stay free; women send messages free.
---   * Men send 3 messages free, then subscribe: UGX 3,000 for 7 days or UGX 8,000 for 30 days.
+--   * Joining, browsing and reading messages stay free.
+--   * Everyone (women and men, since December 2026) sends 3 messages free, then subscribes:
+--     UGX 3,000 for 7 days or UGX 8,000 for 30 days. JoJo and Flavia never pay.
 --     The subscription includes Premium (there is no separate Premium price in Uganda).
 --   * Members already in Uganda when this file is first applied get 7 free days first.
 -- Instant access: after reporting a payment, a man may chat at once for up to 24 hours while it
@@ -71,5 +72,29 @@ update public.pk_settings
          {"method": "Airtel Money Pay", "dial": "*185#", "menu": "Airtel Money Pay", "payee_number": "7336556", "payee_name": "JOAN"}
        ]'::jsonb), updated_at = now()
  where key = 'payment_plans' and value ? 'Uganda';
+
+-- December 2026, the owner's new rule for Uganda: everyone (women and men, new and old) sends 3
+-- free messages counted from the moment this runs, then needs a subscription. The 7 free days
+-- given earlier end now. JoJo and Flavia (who help run P.K CONNECT in Uganda) never pay.
+-- Runs once (key 'uganda_everyone_pays_at').
+do $everyone$
+begin
+  if not exists (select 1 from public.pk_settings where key = 'uganda_everyone_pays_at') then
+    update public.pk_settings
+       set value = jsonb_set(value, '{Uganda,who}', '"everyone"'), updated_at = now()
+     where key = 'payment_plans' and value ? 'Uganda';
+    update public.members
+       set pays_for_messages = true, free_messages_from = now(),
+           free_until = case when free_until > now() then now() else free_until end
+     where location = 'Uganda';
+    update public.members m set payment_exempt = true
+      from auth.users u
+     where u.id = m.user_id and lower(u.email) = 'joanadong90@gmail.com';
+    update public.members set payment_exempt = true
+     where location = 'Uganda' and (first_name ilike 'flavia%' or first_name ilike 'jojo%');
+    insert into public.pk_settings (key, value) values ('uganda_everyone_pays_at', to_jsonb(now()));
+  end if;
+end;
+$everyone$;
 
 commit;

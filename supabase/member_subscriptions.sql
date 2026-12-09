@@ -78,7 +78,12 @@ alter table public.members add column if not exists pays_for_messages boolean no
 alter table public.members add column if not exists paid_until timestamptz;
 alter table public.members add column if not exists free_until timestamptz;
 alter table public.members add column if not exists premium_until timestamptz;
-revoke update (founding_member, pays_for_messages, paid_until, free_until, premium_until) on public.members from public, anon, authenticated;
+-- Owner-only: members who never pay (for example the people who collect payments), and the
+-- moment from which a member's free messages are counted (null = all their messages count).
+alter table public.members add column if not exists payment_exempt boolean not null default false;
+alter table public.members add column if not exists free_messages_from timestamptz;
+revoke update (founding_member, pays_for_messages, paid_until, free_until, premium_until, payment_exempt, free_messages_from)
+  on public.members from public, anon, authenticated;
 
 -- Countries where men from member 101 pay. ["*"] means everywhere.
 create or replace function public.pk_payment_country(p_location text)
@@ -207,7 +212,8 @@ as $$
     coalesce((select (s.value #>> '{}')::integer from public.pk_settings s where s.key = 'free_messages'), 3)
     - (select count(*)::integer from public.member_messages mm
        join public.members them on them.id = mm.recipient_member_id
-       where mm.sender_member_id = p_member_id and not coalesce(them.is_official, false)))
+       where mm.sender_member_id = p_member_id and not coalesce(them.is_official, false)
+         and mm.created_at >= coalesce((select me.free_messages_from from public.members me where me.id = p_member_id), '-infinity')))
 $$;
 revoke all on function public.pk_free_messages_left(uuid) from public, anon, authenticated;
 
@@ -289,7 +295,7 @@ create or replace function public.pk_must_pay(p_member_id uuid)
 returns boolean language sql stable security definer set search_path = ''
 as $$
   select coalesce((
-    select m.pays_for_messages
+    select m.pays_for_messages and not m.payment_exempt
        and not coalesce(m.is_official, false) and not coalesce(m.is_test_account, false)
        and coalesce(m.paid_until, '-infinity') <= now()
        and coalesce(m.free_until, '-infinity') <= now()
@@ -416,7 +422,7 @@ returns table (must_pay boolean, pays_for_messages boolean,
                pay_merchant boolean, instant_until timestamptz, pay_options jsonb)
 language sql stable security definer set search_path = ''
 as $$
-  select public.pk_must_pay(m.id), m.pays_for_messages and not coalesce(m.is_official, false)
+  select public.pk_must_pay(m.id), m.pays_for_messages and not m.payment_exempt and not coalesce(m.is_official, false)
            and not coalesce(m.is_test_account, false),
          m.paid_until, m.free_until,
          (select count(*)::integer from public.member_payments p where p.member_id = m.id and p.status = 'pending'),
