@@ -37,7 +37,7 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
 <main class="wrap">
   <div class="brand">P.K <span>CONNECT</span> ❤️</div>
   <h1>💳 Mobile money payments</h1>
-  <p class="muted">For confirming members' subscription payments. Check every transaction ID on the phone that received the money (Orange Money, EcoCash or MTN MoMo) before you confirm.</p>
+  <p class="muted">For confirming members' subscription payments. Check every transaction ID on the phone that received the money (Orange Money, EcoCash, MTN MoMo or Airtel Money) before you confirm.</p>
 
   <section id="install" class="panel install hidden" aria-labelledby="install-title">
     <h2 id="install-title" style="margin:0 0 6px;font-size:18px">📲 Put this on your phone</h2>
@@ -102,6 +102,7 @@ button.secondary{background:#fff;color:#b32663;border:1px solid #e9a9c4}button:d
       card.append(el("h3", (p.member && p.member.first_name) || "Member"));
       // What to look for in the payment SMS: the amount, the phone it came from and the end of
       // the transaction ID (members may type only the last 6 characters).
+      if (p.pay_method) card.append(el("div", "Paid with " + p.pay_method, "muted"));
       card.append(el("div", "Paid from", "muted"), el("div", p.payer_phone, "ref"));
       card.append(el("div", "Transaction ID " + (p.reference.length <= 8 ? "(last characters)" : ""), "muted"), el("div", p.reference, "ref"));
       card.append(el("div", "Reported " + when(p.created_at), "muted"));

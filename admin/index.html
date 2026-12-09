@@ -85,7 +85,7 @@ input{font:inherit;padding:12px;border:1px solid #e5cbd7;border-radius:10px;widt
 <div id="photos" class="photo-review muted">Load registrations to see new photos.</div></div>
 <style>.photo-review{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.photo-review article{border:1px solid #f0dfe7;border-radius:16px;padding:10px;background:#fff}.photo-review img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:12px;background:#fde8f0;display:block}.photo-review h3{margin:8px 0 2px;font-size:16px}.photo-review p{margin:0 0 8px;font-size:13px}.photo-review .actions{display:grid;gap:6px}.photo-review button{width:100%}</style>
 <div class="panel" id="payments-panel"><div class="row"><h2 id="payments-title">💳 Mobile money payments</h2><button id="payments-refresh" class="secondary" type="button">Refresh</button></div>
-<p class="muted">Check each transaction ID on the phone that received it first (Botswana: Orange Money 72 650 984 · Zimbabwe: EcoCash +263 77 257 0410 · Uganda: MTN MoMo Pay merchant 25591905). Confirm only payments that really arrived; the member can send messages straight away. Reject anything you cannot find.</p>
+<p class="muted">Check each transaction ID on the phone that received it first (Botswana: Orange Money 72 650 984 · Zimbabwe: EcoCash +263 77 257 0410 · Uganda: MTN MoMo Pay merchant 25591905 or Airtel Money Pay merchant 7336556). Confirm only payments that really arrived; the member can send messages straight away. Reject anything you cannot find.</p>
 <div id="pay-summary" class="pay-summary"></div>
 <div id="payments" class="muted">Load registrations to see payments.</div></div>
 <style>.pay-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:0 0 16px}.pay-summary article{border:1px solid #f1d27a;border-radius:16px;padding:14px;background:linear-gradient(135deg,#fffaf0,#fff3d6)}.pay-summary h3{margin:0 0 8px}.pay-summary .big{font-size:28px;font-weight:900;color:#7a4a00;margin:0}.pay-summary dl{display:grid;grid-template-columns:1fr auto;gap:4px 10px;margin:10px 0 0;font-size:14px}.pay-summary dt{color:#6b5560}.pay-summary dd{margin:0;font-weight:700;text-align:right}</style>
@@ -130,7 +130,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     return data;
   }
   // The admin-members version this console was written for (FUNCTION_VERSION in its index.ts).
-  const EXPECTED_FUNCTION_VERSION = "2026-12-07b";
+  const EXPECTED_FUNCTION_VERSION = "2026-12-09a";
   // A feature whose Edge Function code is not deployed yet must not break the console.
   const notDeployed = error => error && error.unsupported
     ? "This feature needs the latest admin-members Edge Function. Redeploy it (see supabase/ADMIN_APPROVAL_SETUP.md)."
@@ -541,7 +541,7 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     const money = p => p.amount != null ? ({ BWP: "P", USD: "$", UGX: "UGX " }[p.currency] || (p.currency ? p.currency + " " : "")) + Number(p.amount).toLocaleString("en-US", { maximumFractionDigits: 2 })
       : ({ weekly: "P10", monthly: "P30", premium: "P20" })[p.plan];
     const plan = p => ({ weekly: "Weekly", monthly: "Monthly", premium: "👑 Premium" })[p.plan] + " · " + money(p) + " · "
-      + (p.plan === "weekly" ? "7 days" : "30 days") + (p.country ? " · " + p.country : "");
+      + (p.plan === "weekly" ? "7 days" : "30 days") + (p.country ? " · " + p.country : "") + (p.pay_method ? " · " + p.pay_method : "");
     [...waiting, ...payments.filter(p => p.status !== "pending").slice(0, 30)].forEach(p => {
       const m = p.member || {};
       const card = el("article", null, "member");

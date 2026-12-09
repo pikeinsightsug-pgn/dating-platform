@@ -51,3 +51,19 @@ select t_assert(not pk_must_pay(current_setting('t.ok')::uuid), 'INSTANT: once c
 select t_assert((select provisional_until is null from member_payments p join members m on m.id = p.member_id
                   where m.location = 'Botswana' and p.created_at > now() - interval '1 hour' limit 1) is not false,
   'INSTANT: other countries are not affected');
+
+-- Two ways to pay in Uganda: MTN MoMo Pay and Airtel Money Pay -------------------------------
+select t_assert((select jsonb_array_length(value -> 'Uganda' -> 'options') = 2 from pk_settings where key = 'payment_plans'), 'AIRTEL: Uganda offers two payment options');
+update members set paid_until = null where user_id = 'b1b1b1b1-0000-4000-8000-000000000001';
+begin; select set_config('request.jwt.claim.sub', 'b1b1b1b1-0000-4000-8000-000000000001', true); set local role authenticated;
+select t_assert((select pay_options -> 1 ->> 'method' = 'Airtel Money Pay' and pay_options -> 1 ->> 'payee_number' = '7336556'
+                    and pay_options -> 1 ->> 'dial' = '*185#' and pay_options -> 0 ->> 'payee_number' = '25591905' from my_subscription()),
+  'AIRTEL: members see Airtel Money Pay, merchant 7336556, dial *185#, next to MTN');
+select t_assert((select submit_member_payment('monthly', 'AT1234567', '0752 111 222', 'Airtel Money Pay') is not null), 'AIRTEL: a member can report an Airtel payment');
+select t_denied('select submit_member_payment(''weekly'', ''XY998877'', ''0752111222'', ''Bitcoin'')', 'AIRTEL: only the country''s own options are accepted');
+commit;
+select t_assert((select pay_method = 'Airtel Money Pay' and amount = 8000 from member_payments where reference = 'AT1234567'), 'AIRTEL: the payment records Airtel Money Pay, so the helper checks the right SMS');
+begin; select set_config('request.jwt.claim.sub', 'b1b1b1b1-0000-4000-8000-000000000001', true); set local role authenticated;
+select t_assert((select submit_member_payment('weekly', 'MM7766554', '0772 123 456') is not null), 'AIRTEL: without a choice, the first option (MTN) is used');
+commit;
+select t_assert((select pay_method = 'MTN MoMo Pay' from member_payments where reference = 'MM7766554'), 'AIRTEL: and recorded as MTN MoMo Pay');

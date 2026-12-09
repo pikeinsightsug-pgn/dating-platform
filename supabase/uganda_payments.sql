@@ -1,4 +1,5 @@
--- Uganda payments (December 2026): MTN MoMo Pay, merchant code 25591905 (name shown: JOAN).
+-- Uganda payments (December 2026): MTN MoMo Pay (merchant code 25591905) or Airtel Money Pay
+-- (merchant code 7336556), both collected by JOAN.
 -- The owner's rules for Uganda, like Botswana:
 --   * Joining, browsing and reading messages stay free; women send messages free.
 --   * Men send 3 messages free, then subscribe: UGX 3,000 for 7 days or UGX 8,000 for 30 days.
@@ -60,5 +61,15 @@ $uganda$;
 update public.pk_settings
    set value = jsonb_set(value, '{Uganda,instant_access}', 'true'), updated_at = now()
  where key = 'payment_plans' and value ? 'Uganda' and not ((value -> 'Uganda') ? 'instant_access');
+
+-- Two ways to pay in Uganda (December 2026): MTN MoMo Pay and Airtel Money Pay, both collected by
+-- JOAN. The member chooses one on the Subscribe page; the payment records which, so the helper
+-- knows which SMS to check. Rerunning keeps these settings up to date.
+update public.pk_settings
+   set value = jsonb_set(value, '{Uganda,options}', '[
+         {"method": "MTN MoMo Pay", "dial": "*165#", "menu": "MoMo Pay", "payee_number": "25591905", "payee_name": "JOAN"},
+         {"method": "Airtel Money Pay", "dial": "*185#", "menu": "Airtel Money Pay", "payee_number": "7336556", "payee_name": "JOAN"}
+       ]'::jsonb), updated_at = now()
+ where key = 'payment_plans' and value ? 'Uganda';
 
 commit;
