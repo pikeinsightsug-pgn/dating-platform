@@ -121,6 +121,15 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
 .just-joined{border-color:#d81b60;background:linear-gradient(180deg,#fff0f6 0,#fff 120px)}.just-joined h2{color:#a0124b}
 .mini .view-profile{width:100%;padding:8px 6px;font-size:13px;border-radius:999px;background:#fff;color:#a0124b;border:1px solid #e9a9c4;font-weight:700}
 .likes-banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;margin:14px 0;padding:12px 16px;border-radius:16px;background:#fde8f0;border:1px solid #f2a3c2;font-weight:800;color:#8f1e51}
+.hello-btn{margin:0 18px 18px;padding:11px 14px;border-radius:999px;border:1px solid #e9a9c4;background:#fff7fb;color:#a0124b;font:inherit;font-weight:800;cursor:pointer}
+.hello-btn:hover{background:#fde8f0}
+.mini .mini-actions .hello-small{background:#fff;color:#a0124b;border:1px solid #e9a9c4}
+.hello-card{max-width:420px;width:100%;background:#fff;border-radius:24px;padding:22px 18px;box-shadow:0 20px 60px #0006}
+.hello-card h2{margin:0 0 4px;font-size:22px;color:#b32663}.hello-card p{margin:0 0 12px;color:#75666e;font-size:14px}
+.hello-card .opener{display:block;width:100%;text-align:left;margin:0 0 9px;padding:12px 14px;border-radius:14px;border:1px solid #f1c3d6;background:#fff7fb;color:#241b23;font:inherit;font-size:15px;cursor:pointer}
+.hello-card .opener:hover,.hello-card .opener:focus{border-color:#b32663;background:#fde8f0}
+.hello-card .own{display:block;text-align:center;margin-top:6px;font-weight:700;color:#a0124b}
+.hello-card .close{display:block;width:100%;margin-top:10px;padding:10px;border-radius:999px;border:0;background:#f3e8ed;color:#5b4651;font:inherit;font-weight:700;cursor:pointer}
 .match-pop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:#3b0a24cc}
 .match-card{max-width:380px;width:100%;text-align:center;background:#fff;border-radius:26px;padding:26px 22px;box-shadow:0 20px 60px #0006}
 .match-card h2{margin:6px 0;font-size:28px;color:#b32663}.match-card .btn{display:block;margin:14px 0 8px}
@@ -261,7 +270,48 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     open.addEventListener("click", () => openProfile(profile.id));
     card.append(open);
     if (likesReady) card.append(likeButton(profile, "like-btn"));
+    card.append(helloButton(profile, "hello-btn", "👋 Say hello"));
     root.append(card);
+  }
+  // "Say hello" in one tap: friendly ready-made first messages, opened in the chat so the
+  // member can still change the words before pressing Send.
+  function openers(profile) {
+    const name = String(profile.first_name || "").split(/\s/)[0] || "there";
+    const list = [
+      "Hi " + name + " 😊 I liked your profile. How is your week going?",
+      "Hello " + name + "! 👋 What do you enjoy doing on weekends?"
+    ];
+    const goal = String(profile.relationship_goal || "").toLowerCase();
+    if (goal && goal !== "exploring connections") list.push("Hi " + name + ", I see you're looking for " + goal + ". So am I 🙂 I'd love to get to know you.");
+    else list.push("Hi " + name + " 🙂 I'm new here and your profile caught my eye. Would you like to chat?");
+    if (profile.city) list.push("Hi " + name + "! How is life in " + profile.city + " these days? 😊");
+    return list;
+  }
+  function helloButton(profile, className, label) {
+    const button = document.createElement("button"); button.type = "button"; button.className = className;
+    button.textContent = label; button.setAttribute("aria-label", "Say hello to " + profile.first_name);
+    button.addEventListener("click", event => { event.stopPropagation(); sayHello(profile); });
+    return button;
+  }
+  function sayHello(profile) {
+    document.querySelectorAll(".hello-pop").forEach(p => p.remove());
+    const pop = document.createElement("div"); pop.className = "match-pop hello-pop"; pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Say hello to " + profile.first_name);
+    const card = document.createElement("div"); card.className = "hello-card";
+    addText(card, "h2", "👋 Say hello to " + String(profile.first_name || "").split(/\s/)[0]);
+    addText(card, "p", "Tap a message to start. You can change the words before you send it.");
+    const go = text => { window.location.href = "messages.html?member=" + encodeURIComponent(profile.id) + "&draft=" + encodeURIComponent(text); };
+    openers(profile).forEach(text => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "opener"; b.textContent = text;
+      b.addEventListener("click", () => go(text)); card.append(b);
+    });
+    const own = document.createElement("a"); own.className = "own"; own.textContent = "✍️ Write my own message";
+    own.href = "messages.html?member=" + encodeURIComponent(profile.id); card.append(own);
+    const close = document.createElement("button"); close.type = "button"; close.className = "close"; close.textContent = "Not now";
+    close.addEventListener("click", () => pop.remove()); card.append(close);
+    pop.append(card);
+    pop.addEventListener("click", event => { if (event.target === pop) pop.remove(); });
+    document.body.append(pop); card.querySelector(".opener").focus();
   }
   function openProfile(id) {
     const entry = shown.get(id); if (!entry) return;
@@ -385,7 +435,7 @@ dialog{border-radius:28px;background:#fff8fb;width:min(520px,calc(100vw - 20px))
     const actions = document.createElement("div"); actions.className = "mini-actions";
     const like = likeButton(profile, "like-small"); paintLike(like, likedByMe.has(profile.id), false);
     if (actionLabel && !likedByMe.has(profile.id)) like.textContent = actionLabel;
-    actions.append(like); box.append(actions);
+    actions.append(like, helloButton(profile, "hello-small", "👋 Hello")); box.append(actions);
     return box;
   }
   async function loadLikes() {
