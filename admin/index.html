@@ -517,6 +517,16 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
     const box = $("pay-summary"); box.innerHTML = "";
     const flags = { Botswana: "🇧🇼", Zimbabwe: "🇿🇼", Uganda: "🇺🇬" };
     const amount = (row, value) => ({ BWP: "P", USD: "$", UGX: "UGX " }[row.currency] || row.currency + " ") + Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    // Botswana and Uganda always get a card, even before their first payment.
+    const always = [["Botswana", "BWP"], ["Uganda", "UGX"]];
+    rows = [...rows];
+    always.forEach(([country, currency]) => {
+      if (!rows.some(r => r.country === country)) rows.push({ country, currency, received: 0, confirmed: 0, last_7_days: 0,
+        last_30_days: 0, subscribed_now: 0, premium_only_now: 0, waiting: 0, rejected: 0 });
+    });
+    rows.sort((a, b) => a.country.localeCompare(b.country));
+    const collectedBy = { Botswana: "Collected by Oteng · Orange Money 72 650 984",
+                          Uganda: "Collected by JoJo · MTN MoMo Pay 25591905 · Airtel Money Pay 7336556" };
     rows.forEach(r => {
       const card = el("article");
       card.append(el("h3", (flags[r.country] || "🌍") + " " + r.country));
@@ -527,7 +537,9 @@ if (window.top !== window.self) { try { window.top.location.replace(window.self.
        ["Waiting to confirm", String(r.waiting)], ["Rejected", String(r.rejected)]]
         .filter(([label, value]) => !(label === "Premium only now" && value === "0"))
         .forEach(([label, value]) => dl.append(el("dt", label), el("dd", value)));
-      card.append(dl); box.append(card);
+      card.append(dl);
+      if (collectedBy[r.country]) card.append(el("p", collectedBy[r.country], "muted"));
+      box.append(card);
     });
   }
   async function loadPayments() {
