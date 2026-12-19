@@ -106,6 +106,10 @@ test("men in Botswana subscribe to send messages", async (t) => {
     assert.match(summary, /Last 7 daysP10/);
     assert.match(summary, /Subscribed now1/);
     assert.match(summary, /Waiting to confirm0/);
+    // Uganda (JoJo) has a card before its first payment.
+    assert.match(summary, /🇺🇬 Uganda\s*UGX 0\s*received in total \(0 confirmed payments\)/);
+    assert.match(summary, /Collected by JoJo · MTN MoMo Pay 25591905 · Airtel Money Pay 7336556/);
+    assert.match(summary, /Collected by Oteng/);
   });
 
   await t.test("Oteng, a payment helper, confirms payments on her own page and can do nothing else", async () => {
